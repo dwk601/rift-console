@@ -1,0 +1,88 @@
+.scout-report { display: grid; gap: 16px; min-inline-size: 0; }
+.scout-event-panels { display: grid; align-items: start; gap: 16px; }
+@media (min-width: 950px) {
+  .scout-event-panels[data-covered="true"] { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
+.scout-identity { padding: 16px; }
+.scout-identity header { display: flex; align-items: center; gap: 12px; }
+.scout-identity .draft-team-art {
+  display: grid; place-items: center; inline-size: 54px; block-size: 54px; flex: none;
+  border: 1px solid var(--control-line); border-radius: var(--r10); background: var(--surface-2);
+  color: var(--text); font: 700 1.25rem/1 var(--f-display);
+}
+.scout-identity .draft-team-art img { inline-size: 42px; block-size: 42px; object-fit: contain; }
+.scout-identity h2 { margin: 0; font: 700 clamp(1.75rem, 4vw, 2.5rem)/1.05 var(--f-display); }
+.scout-kicker { margin: 0; color: var(--muted); text-transform: uppercase; font-size: .75rem; letter-spacing: .08em; }
+.scout-context { margin: 0; color: var(--muted); }
+.scout-identity ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 8px; list-style: none; padding: 0; margin: 12px 0;
+}
+.scout-identity li { display: grid; justify-items: start; align-content: space-between; gap: 6px; padding: 10px; background: var(--surface-2); border-radius: var(--r6); }
+.scout-proposal { display: grid; justify-items: start; gap: 8px; margin-block-start: 12px; }
+.scout-proposal-field { display: grid; gap: 4px; inline-size: min(100%, 48rem); }
+.scout-proposal-field textarea {
+  resize: vertical; inline-size: 100%; padding: 8px 10px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--control-line); border-radius: var(--r6); font: inherit;
+}
+.scout-proposal-field [data-slot="field-description"] { color: var(--muted); }
+.scout-proposal-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.scout-archive { margin: 0 14px 14px; }
+.scout-curves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 10px; padding: 0 14px 14px; }
+.scout-curve { min-inline-size: 0; margin: 0; background: var(--surface-2); padding: 8px; border: 1px solid var(--line); border-radius: var(--r6); }
+.scout-curve figcaption { font-weight: 600; padding-inline: 4px; }
+.scout-curve .scout-context { padding: 4px; }
+.scout-curve svg { display: block; inline-size: 100%; max-block-size: 10rem; }
+.scout-curve text { text-anchor: middle; font: 11px var(--f-mono); fill: var(--text); }
+.scout-curve .scout-minute { fill: var(--muted); }
+.scout-curve { --scout-ink: var(--blue); }
+.scout-curve[data-metric="xpDiff"] { --scout-ink: var(--good); }
+.scout-curve[data-metric="csDiff"] { --scout-ink: var(--caution); }
+.scout-curve circle { fill: var(--scout-ink); }
+.scout-zero, .scout-curve-line { fill: none; stroke: var(--control-line); }
+.scout-curve-line { stroke: var(--scout-ink); stroke-width: 2; }
+.scout-report .report-snapshot .evidence-badge { margin-block-start: 3px; }
+.scout-fights { display: grid; justify-items: start; gap: 8px; padding: 12px 14px; }
+.scout-bins { display: flex; gap: 4px; flex-wrap: wrap; }
+.scout-bins [data-slot="segmented-control-item"] {
+  min-block-size: 44px; padding: 4px 10px; font: inherit; color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--control-line); border-radius: var(--r6); cursor: pointer;
+}
+.scout-bins [data-slot="segmented-control-item"][data-checked] { background: var(--surface-hover); border-color: var(--blue); font-weight: 600; }
+.scout-fight-figure { margin: 0; inline-size: min(100%, 25rem); }
+.scout-fight-figure svg { display: block; inline-size: 100%; background: var(--bg); border: 1px solid var(--control-line); border-radius: var(--r6); }
+.scout-fight-figure figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-block-start: 8px; }
+.scout-fights [data-result="kill"], .scout-median[data-result="kill"] { --scout-result: var(--blue); }
+.scout-fights [data-result="death"], .scout-median[data-result="death"] { --scout-result: var(--red); }
+.scout-fight-dot { fill: var(--scout-result); stroke: var(--bg); stroke-width: .8; }
+.scout-map-key::before { content: ""; display: inline-block; inline-size: 9px; block-size: 9px; margin-inline-end: 4px; border-radius: 50%; background: var(--scout-result); }
+.scout-objectives { padding: 0 14px 12px; }
+.scout-objective-head, .scout-objective-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px 20px; }
+.scout-objective-head { padding-block: 4px; align-items: end; color: var(--muted); }
+.scout-ticks { display: flex; justify-content: space-between; font-size: .75rem; }
+.scout-objective-list { list-style: none; padding: 0; margin: 0; }
+.scout-objective-row { border-block-start: 1px solid var(--line); padding: 10px 0; align-items: center; }
+.scout-objective-row h3 { margin: 0 0 6px; font-size: 1rem; }
+.scout-objective-counts, .scout-median-label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: .875rem; }
+.scout-split { block-size: 8px; margin-block-end: 6px; border-radius: 999px; background: linear-gradient(to right, var(--blue) var(--scout-share), var(--red) var(--scout-share)); }
+.scout-median-pair { display: grid; gap: 6px; }
+.scout-axis { position: relative; margin-inline: 4px; block-size: 7px; border-block-end: 1px solid var(--control-line); background: repeating-linear-gradient(to right, var(--control-line) 0 1px, transparent 1px calc(100% / 7)); border-inline-end: 1px solid var(--control-line); }
+.scout-median-dot { position: absolute; left: var(--scout-point); bottom: -3px; translate: -50% 0; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--scout-result); }
+.scout-median-label { margin-block-start: 4px; }
+.scout-destroyed-side[data-side="blue"] { color: var(--blue); }
+.scout-destroyed-side[data-side="red"] { color: var(--red); }
+.scout-player-scroll { overflow: auto; }
+.scout-role, .report-player-results .scout-champion-list li { display: flex; align-items: center; gap: 6px; }
+.scout-role img { inline-size: 18px; block-size: 18px; }
+.report-player-results .scout-champion-list { display: grid; gap: 4px; padding: 0; list-style: none; }
+.scout-champion-list .draft-champion-art { display: grid; place-items: center; inline-size: 23px; block-size: 23px; flex: none; }
+.scout-champion-list .draft-champion-art img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+@media (max-width: 560px) {
+  .scout-objective-head, .scout-objective-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .scout-objective-head > span { display: none; }
+  .scout-identity { padding: 12px; }
+}
+@media (forced-colors: active) {
+  .scout-curve text, .scout-curve circle, .scout-fight-dot { fill: CanvasText; }
+  .scout-zero, .scout-curve-line { stroke: CanvasText; }
+}

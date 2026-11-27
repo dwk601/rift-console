@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!.dockerignore
+!payload/
+!payload/rift-console
+!payload/etc/
+!payload/etc/ssl/
+!payload/etc/ssl/certs/
+!payload/etc/ssl/certs/ca-certificates.crt
+!payload/web/
+!payload/web/dist/
+!payload/web/dist/index.html
+!payload/web/dist/assets/
+!payload/web/dist/assets/**
+**/.env*
+**/*.map

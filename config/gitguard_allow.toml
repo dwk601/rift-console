@@ -1,0 +1,7 @@
+# Content-guard exceptions for genuine numeric coincidences (tiers S and N only; tier U has none).
+# Each entry is printed on every validate run; an entry that matches nothing fails the run.
+#
+# [[allow]]
+# path = "docs/example.md"
+# token = "12345"
+# reason = "row count, not an id"

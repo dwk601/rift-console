@@ -1,0 +1,15 @@
+name: rift-console
+services:
+  app:
+    image: ${RIFT_IMAGE:?set RIFT_IMAGE to the verified local image ID}
+    pull_policy: never
+    command: ["-hosted", "-port=8080", "-public-origin=${C9_PUBLIC_ORIGIN:?set the fixed HTTPS ingress origin}"]
+    environment:
+      - C9_BASIC_AUTH_USER
+      - C9_BASIC_AUTH_PASSWORD
+      - C9_HOSTED_POSTGRES_DSN
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

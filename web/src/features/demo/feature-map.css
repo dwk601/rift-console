@@ -1,0 +1,27 @@
+.feature-map {
+  display: grid;
+  gap: 20px;
+  max-inline-size: 68rem;
+  margin-inline: auto;
+}
+.feature-stops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding-inline-start: 0;
+}
+.feature-stop {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r10);
+  background: var(--surface);
+}
+.feature-stop::marker { content: ""; }
+.feature-stop-number { color: var(--muted); font-size: 0.8125rem; }
+.feature-stop h2 { margin: 0; font: 700 1.375rem/1.2 var(--f-display); }
+.feature-stop a { display: inline-block; padding-block: 4px; }
+.feature-stop p { margin: 0; color: var(--muted); }

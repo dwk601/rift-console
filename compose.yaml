@@ -1,0 +1,27 @@
+name: c9-etl
+services:
+  postgres:
+    image: postgres:16-alpine
+    pull_policy: never
+    container_name: c9-etl-db
+    entrypoint: ["/bin/sh", "/c9-bootstrap/entrypoint.sh"]
+    command: ["postgres", "-c", "hba_file=/c9-bootstrap/pg_hba.conf"]
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      PGPORT: "55432"
+    ports:
+      - "127.0.0.1:55432:55432"
+    volumes:
+      - c9_etl_pgdata:/var/lib/postgresql/data
+      - ./bootstrap:/c9-bootstrap:ro
+      - ./bootstrap/init.sh:/docker-entrypoint-initdb.d/10-c9.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "55432", "-U", "c9_etl", "-d", "c9"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  c9_etl_pgdata:

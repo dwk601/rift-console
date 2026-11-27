@@ -1,0 +1,47 @@
+# Data: raw downloads and derived outputs are never committed
+data/raw/
+data/interim/
+data/processed/
+data/cache/
+*.parquet
+*.duckdb
+*.duckdb.wal
+*.duckdb.*
+*.csv.gz
+*.zip
+# Local exports and legacy outputs retained by older worktrees
+/data/exports/
+/data/samples/*.csv
+/.agents/skills/dataset/references/row_counts.json
+# Atomic-write and DuckDB temp files
+data/.*.tmp
+data/**/.*.tmp
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local application build
+/bin/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Proprietary / bulky formats and the GRID starter clone are never committed
+*.zst
+*.jsonl
+*.sqlite
+stl-hackathon-2026-grid-starter/
