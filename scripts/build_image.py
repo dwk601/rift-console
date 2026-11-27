@@ -15,14 +15,15 @@ sys.dont_write_bytecode = True
 from inspect_image import BUNDLE, inventory, require, verify_image
 
 ROOT = Path(__file__).resolve().parent.parent
+IMAGE_RECIPE = "scripts/image"
 SOURCE = re.compile(
-    r"Dockerfile|\.dockerignore|go\.(mod|sum)|cmd/rift-console/[a-z][a-z0-9_]*\.go|"
+    rf"{IMAGE_RECIPE}/(Dockerfile|\.dockerignore)|go\.(mod|sum)|cmd/rift-console/[a-z][a-z0-9_]*\.go|"
     r"internal/(appstore|dbconn|draft|draftapi|reportapi|reporting)/[a-z][a-z0-9_]*\.go|"
     r"internal/(appstore/migrations|reporting/sql)/[a-z0-9_]+\.sql|"
     r"web/(index\.html|package(-lock)?\.json|tsconfig\.json|vite\.config\.ts|scripts/(copy|fetch)-assets\.mjs)|"
     r"web/src/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(ts|tsx|css)"
 )
-SOURCE_PATHS = ["Dockerfile", ".dockerignore", "go.mod", "go.sum", "cmd/rift-console", "internal/appstore",
+SOURCE_PATHS = [IMAGE_RECIPE, "go.mod", "go.sum", "cmd/rift-console", "internal/appstore",
                 "internal/dbconn", "internal/draft", "internal/draftapi", "internal/reportapi", "internal/reporting",
                 "web/index.html", "web/package.json", "web/package-lock.json", "web/tsconfig.json",
                 "web/vite.config.ts", "web/scripts/copy-assets.mjs", "web/scripts/fetch-assets.mjs", "web/src"]
@@ -111,7 +112,7 @@ def build(args, scratch):
     source = scratch / "source"
     tree = stage_source(args.source_ref, source, env)
     for name in ("Dockerfile", ".dockerignore"):
-        shutil.copyfile(source / name, context / name)
+        shutil.copyfile(source / IMAGE_RECIPE / name, context / name)
     print(f"Building source tree {tree} from local dependency caches.", flush=True)
     print(f"Feature Map: {'enabled' if args.feature_map else 'disabled'}.", flush=True)
     stage_payload(source, target, args.assets, env)

@@ -117,7 +117,7 @@ func newServer(ctx context.Context, handler http.Handler, hosted bool) *http.Ser
 func main() {
 	port := flag.Int("port", 0, "HTTP port (0 selects a free port)")
 	hosted := flag.Bool("hosted", false, "bind on 0.0.0.0 behind HTTPS ingress instead of 127.0.0.1")
-	publicOrigin := flag.String("public-origin", "", "fixed HTTPS origin for -hosted (https://hostname[:port])")
+	publicOrigin := flag.String("public-origin", "", "fixed HTTPS origin for -hosted (defaults to C9_PUBLIC_ORIGIN)")
 	dist := flag.String("dist", "web/dist", "built UI directory (empty for API only)")
 	flag.Parse()
 	if *port < 0 || *port > 65535 || flag.NArg() != 0 {

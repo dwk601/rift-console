@@ -33,9 +33,12 @@ func loadHostedConfig(origin string) (*hostedConfig, error) {
 		strings.ContainsFunc(user, unicode.IsControl) || strings.ContainsFunc(password, unicode.IsControl) {
 		return nil, errors.New("hosted mode requires valid Basic auth credentials (C9_BASIC_AUTH_USER and C9_BASIC_AUTH_PASSWORD)")
 	}
+	if origin == "" {
+		origin = os.Getenv("C9_PUBLIC_ORIGIN")
+	}
 	u, err := url.Parse(origin)
 	if err != nil || origin != "https://"+u.Host || len(u.Hostname()) > 253 || !publicHostname.MatchString(u.Hostname()) {
-		return nil, errors.New("hosted mode requires -public-origin as https://hostname[:port] without a path")
+		return nil, errors.New("hosted mode requires -public-origin or C9_PUBLIC_ORIGIN as https://hostname[:port] without a path")
 	}
 	host, port := u.Hostname(), u.Port()
 	if u.Host != host {

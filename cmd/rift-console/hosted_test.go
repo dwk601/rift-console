@@ -28,8 +28,8 @@ func TestHostedStartupFailsClosed(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("C9_HOSTED_POSTGRES_DSN", "")
 	for _, tc := range []struct {
-		name, user, password, origin, want string
-		dbMissing                          bool
+		name, user, password, origin, envOrigin, want string
+		dbMissing                                     bool
 	}{
 		{name: "missing password", user: fixtureUser, origin: publicOrigin, want: "requires valid Basic auth credentials"},
 		{name: "blank password", user: fixtureUser, password: " \t", origin: publicOrigin, want: "requires valid Basic auth credentials"},
@@ -41,10 +41,14 @@ func TestHostedStartupFailsClosed(t *testing.T) {
 		{name: "origin with userinfo", user: fixtureUser, password: fixturePassword, origin: "https://viewer@" + publicHost, want: "requires -public-origin"},
 		{name: "origin with invalid port", user: fixtureUser, password: fixturePassword, origin: publicOrigin + ":99999", want: "port is invalid"},
 		{name: "missing hosted database setting", user: fixtureUser, password: fixturePassword, origin: publicOrigin, dbMissing: true},
+		{name: "environment origin", user: fixtureUser, password: fixturePassword, envOrigin: publicOrigin, dbMissing: true},
+		{name: "invalid environment origin", user: fixtureUser, password: fixturePassword, envOrigin: publicOrigin + "/ui", want: "requires -public-origin"},
+		{name: "explicit origin overrides environment", user: fixtureUser, password: fixturePassword, origin: publicOrigin, envOrigin: "invalid", dbMissing: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("C9_BASIC_AUTH_USER", tc.user)
 			t.Setenv("C9_BASIC_AUTH_PASSWORD", tc.password)
+			t.Setenv("C9_PUBLIC_ORIGIN", tc.envOrigin)
 			err := run(t.Context(), 0, "", true, tc.origin)
 			if tc.dbMissing {
 				if !errors.Is(err, dbconn.ErrMissingDSN) {
@@ -127,6 +131,16 @@ func TestHostedConsoleRoutes(t *testing.T) {
 	}{
 		{name: "index requires auth", path: "/", status: 401},
 		{name: "asset requires auth", path: "/assets/app.js", status: 401},
+		{name: "health requires auth", path: "/healthz", status: 401},
+		{name: "health requires configured host", path: "/healthz", host: "upstream.example.invalid", auth: "valid", forwarded: true, status: 403},
+		{name: "authenticated health", path: "/healthz", auth: "valid", status: 200, body: "ok\n"},
+		{name: "health rejects writes", path: "/healthz", method: "POST", auth: "valid", status: 405},
+		{name: "api health requires auth", path: "/api/v1/health", status: 401},
+		{name: "api health requires configured host", path: "/api/v1/health", host: "upstream.example.invalid", auth: "valid", forwarded: true, status: 403},
+		{name: "authenticated api health", path: "/api/v1/health", auth: "valid", status: 200, body: "ok\n"},
+		{name: "authenticated same-origin api health", path: "/api/v1/health", origin: publicOrigin, auth: "valid", status: 200, body: "ok\n"},
+		{name: "api health rejects foreign origin", path: "/api/v1/health", origin: "https://foreign.invalid", auth: "valid", status: 403, body: "Only same-origin API requests are allowed."},
+		{name: "api health rejects writes", path: "/api/v1/health", method: "POST", auth: "valid", status: 405},
 		{name: "report requires auth", path: reportPath, status: 401},
 		{name: "draft requires auth", method: "POST", path: draftPath, status: 401},
 		{name: "unknown route requires auth", path: "/unknown", status: 401},

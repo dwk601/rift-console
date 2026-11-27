@@ -47,6 +47,7 @@ func TestConsoleRoutes(t *testing.T) {
 		{name: "report route", method: "GET", path: "/api/v1/catalog?notAllowed=1", status: 400, body: `"invalid_query"`},
 		{name: "draft route", method: "DELETE", path: draftPath, origin: ipOrigin, site: "same-origin", status: 405, body: `"method_not_allowed"`},
 		{name: "unknown API path", method: "GET", path: "/api/unknown", status: 404, body: `"not_found"`},
+		{name: "API health alias is hosted only", method: "GET", path: "/api/v1/health", status: 404, body: `"not_found"`},
 		{name: "literal localhost", method: "GET", path: "/", host: local, status: 200, body: "<html>Rift Console</html>"},
 		{name: "literal localhost draft route", method: "DELETE", path: draftPath, host: local, origin: localOrigin, site: "same-origin", status: 405, body: `"method_not_allowed"`},
 		{name: "foreign host", method: "GET", path: "/", host: "foreign.invalid", status: 403, body: hostRejected},

@@ -32,9 +32,12 @@ func newHandler(bound *net.TCPAddr, files fs.FS, pool *pgxpool.Pool, hosted *hos
 				http.Error(w, "Only same-origin API requests are allowed.", http.StatusForbidden)
 				return
 			}
-			if strings.HasPrefix(p, draftapi.Prefix) {
+			switch {
+			case hosted != nil && p == "/api/v1/health":
+				serveHealth(w, r)
+			case strings.HasPrefix(p, draftapi.Prefix):
 				draft.ServeHTTP(w, r)
-			} else {
+			default:
 				report.ServeHTTP(w, r)
 			}
 			return
@@ -43,6 +46,10 @@ func newHandler(bound *net.TCPAddr, files fs.FS, pool *pgxpool.Pool, hosted *hos
 	}
 	if hosted != nil {
 		return hosted.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				serveHealth(w, r)
+				return
+			}
 			routes(w, r, hosted.origin)
 		}))
 	}
@@ -55,6 +62,18 @@ func newHandler(bound *net.TCPAddr, files fs.FS, pool *pgxpool.Pool, hosted *hos
 		}
 		routes(w, r, "http://"+r.Host)
 	})
+}
+
+func serveHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "Only GET and HEAD are allowed.", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if r.Method == http.MethodGet {
+		_, _ = io.WriteString(w, "ok\n")
+	}
 }
 
 func sameOriginRequest(r *http.Request, origin string) bool {
