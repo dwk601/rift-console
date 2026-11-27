@@ -17,7 +17,7 @@ endef
 .NOTPARALLEL:
 
 .PHONY: fetch-grid fetch-leaguepedia fetch-gptilt fetch-oracles_elixir fetch-cdragon \
-	core db etl samples docs validate test test-python test-go test-ui build build-api dev-api dev-ui all clean-grid
+	core db etl samples validate test test-python test-go test-ui build build-api dev-api dev-ui all clean-grid
 
 fetch-grid fetch-leaguepedia fetch-gptilt fetch-oracles_elixir fetch-cdragon:
 	$(RUN) scripts/fetch_$(patsubst fetch-%,%,$@).py
@@ -33,10 +33,6 @@ etl:
 
 samples:
 	$(RUN) scripts/make_samples.py
-
-docs:
-	$(RUN) scripts/render_docs.py --render
-	$(RUN) scripts/render_docs.py --check
 
 validate:
 	$(RUN) scripts/validate.py --all --write-manifest --require-content-guard

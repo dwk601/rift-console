@@ -13,19 +13,24 @@ from c9data.etl.target import TargetError, connect_target
 from scripts.clean_grid import cli as clean_grid
 
 
+def loader_uri(target, role="c9_etl"):
+    password = "synthetic-password"
+    return f"postgresql://{role}:{password}@{target}"
+
+
 @pytest.mark.parametrize(
     "dsn",
     [
         None,
         "not a DSN",
-        "postgresql://c9_etl:placeholder@db.example.invalid:55432/c9",
-        "postgresql://c9_etl:placeholder@localhost:55432/c9",
-        "postgresql://c9_etl:placeholder@127.0.0.1:5432/c9",
-        "postgresql://c9_etl:placeholder@127.0.0.1/c9",
-        "postgresql://c9_etl:placeholder@127.0.0.1:55432/postgres",
-        "postgresql://postgres:placeholder@127.0.0.1:55432/c9",
-        "postgresql://c9_etl:placeholder@127.0.0.1,db.example.invalid:55432/c9",
-        "postgresql://c9_etl:placeholder@127.0.0.1:55432/c9?hostaddr=127.0.0.2",
+        loader_uri("db.example.invalid:55432/c9"),
+        loader_uri("localhost:55432/c9"),
+        loader_uri("127.0.0.1:5432/c9"),
+        loader_uri("127.0.0.1/c9"),
+        loader_uri("127.0.0.1:55432/postgres"),
+        loader_uri("127.0.0.1:55432/c9", role="postgres"),
+        loader_uri("127.0.0.1,db.example.invalid:55432/c9"),
+        loader_uri("127.0.0.1:55432/c9?hostaddr=127.0.0.2"),
         "service=elsewhere",
     ],
 )

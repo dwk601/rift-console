@@ -1,4 +1,4 @@
-"""Reject tracked data artifacts and scan staged blobs for dataset rows, counts and GRID ids.
+"""Reject tracked credentials and data artifacts; scan staged blobs for secrets, dataset rows, counts and GRID ids.
 
 Structural checks run without local data. GRID-id tiers use $STL_DATA_DIR/lol/series.csv and meta/*.csv:
   U  UUID-shaped ids, every tracked file, no allow mechanism.
@@ -15,7 +15,6 @@ import math
 import os
 import re
 import subprocess
-import tomllib
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,10 +39,31 @@ UUID_OVERLAP_RE = re.compile(r"(?=(" + UUID_RE.pattern + r"))")
 NUM_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])[0-9]+(?![0-9A-Za-z])")
 MIN_NUMERIC_DIGITS = 5
 SERIES_DIGITS = 7
-# Files whose numeric tiers (S, N) are skipped; the skips are printed on every run.
-ALLOW_FILE = Path("config/gitguard_allow.toml")
-# (the allow file names its tokens, so it is skipped too)
-NUMERIC_SKIP_FILES = ("uv.lock", ALLOW_FILE.as_posix())
+_SECRET_PATHS = {".env", ".pgpass", "pgpass.conf"}
+_LITERAL_VALUE = r"""(?:"[^"\s${}][^"\r\n]*"|'[^'\s${}][^'\r\n]*'|[^\s"'`${}<>,]+)"""
+_SECRET_ASSIGNMENT_RE = re.compile(
+    r"^\s*(?:#\s*)?(?:export\s+|-\s+)?"
+    r"(?:C9_BASIC_AUTH_PASSWORD|C9_(?:HOSTED_)?POSTGRES_DSN|POSTGRES_PASSWORD|PGPASSWORD|"
+    r"(?:[A-Z0-9]+_)*(?:API_KEY|ACCESS_TOKEN|SECRET_KEY)|GITHUB_TOKEN|GH_TOKEN)"
+    rf"\s*[:=]\s*{_LITERAL_VALUE}", re.I,
+)
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")
+_POSTGRES_URI_RE = re.compile(
+    r"""postgres(?:ql)?://[^\s:/@'"<>]+:(?:%[0-9a-f]{2}|[^\s%/@'"`<>(){}\[\]\\$])+@"""
+    r"""|postgres(?:ql)?://[^\s'"`<>]*[?&]password=[^\s'"`<>&$\{]+""", re.I,
+)
+_CONNINFO_KEY = rf"\b(?:host|hostaddr|port|dbname|user|service)[ \t]*=[ \t]*{_LITERAL_VALUE}"
+_CONNINFO_PASSWORD = rf"\bpassword[ \t]*=[ \t]*{_LITERAL_VALUE}"
+_CONNINFO_BETWEEN = rf"(?:[ \t]+[a-z_]+[ \t]*=[ \t]*{_LITERAL_VALUE})*[ \t]+"
+_CONNINFO_RE = re.compile(
+    rf"{_CONNINFO_KEY}{_CONNINFO_BETWEEN}{_CONNINFO_PASSWORD}|"
+    rf"{_CONNINFO_PASSWORD}{_CONNINFO_BETWEEN}{_CONNINFO_KEY}", re.I,
+)
+# Only the byte-size field of a PyPI artifact can coincide with a numeric GRID ID.
+_LOCK_ARTIFACT_RE = re.compile(
+    r'\s*(?:sdist = )?\{ url = "https://files\.pythonhosted\.org/packages/[^"\s]+", '
+    r'hash = "sha256:[a-f0-9]{64}", size = (?P<size>[0-9]+)(?:, upload-time = "[0-9TZ:.+-]+")? \},?\s*'
+)
 
 
 def index_files(repo: Path) -> dict[str, bytes]:
@@ -92,10 +112,11 @@ def check_paths(files: Mapping[str, bytes]) -> list[str]:
             fails.append(f"tracked path inside the GRID dir name: {p}")
         if p.casefold().startswith("data/") and p != ATTRIBUTION_PATH:
             fails.append(f"tracked file under data/: {p}")
-        if Path(p).name.lower().replace("-", "_") == "row_counts.json":
+        name = Path(p).name.casefold()
+        if name.replace("-", "_") == "row_counts.json":
             fails.append(f"tracked row-count snapshot: {p}")
-        if p.startswith("docs/"):
-            fails.append(f"tracked file under docs/: {p}; agent knowledge goes in .agents/skills/<name>/ (see AGENTS.md)")
+        if name in _SECRET_PATHS or (name.startswith(".env.") and name != ".env.example") or name.endswith(".dsn"):
+            fails.append(f"tracked credential file: {p}")
     return fails
 
 
@@ -170,26 +191,6 @@ def load_guard_ids(stl_dir: Path) -> GuardIds | None:
 
 
 @dataclass
-class Allow:
-    path: str
-    token: str
-    reason: str
-    used: bool = False
-
-
-def load_allow(blob: bytes | None) -> list[Allow]:
-    if blob is None:
-        return []
-    entries = tomllib.loads(blob.decode()).get("allow", [])
-    out = []
-    for e in entries:
-        if not all(isinstance(e.get(k), str) and e[k] for k in ("path", "token", "reason")):
-            raise ValueError(f"{ALLOW_FILE}: each entry needs path, token and reason")
-        out.append(Allow(e["path"], e["token"], e["reason"]))
-    return out
-
-
-@dataclass
 class GuardResult:
     failures: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -205,7 +206,6 @@ def scan_text(
     path: str,
     text: str,
     ids: GuardIds,
-    allow: list[Allow],
     *,
     numeric: bool = True,
 ) -> list[str]:
@@ -217,16 +217,25 @@ def scan_text(
                 fails.append(f"{path}:{lineno}: tier U id (UUID shape)")
         if not numeric:
             continue
+        lock_artifact = _LOCK_ARTIFACT_RE.fullmatch(line) if path == "uv.lock" else None
         for m in NUM_TOKEN_RE.finditer(line):
+            if lock_artifact and m.span() == lock_artifact.span("size"):
+                continue
             tok = m.group(0)
             tier = "S" if tok in ids.series else "N" if tok in ids.numeric else None
-            if tier is None:
-                continue
-            hit = next((a for a in allow if a.path == path and a.token == tok), None)
-            if hit:
-                hit.used = True
-                continue
-            fails.append(f"{path}:{lineno}: tier {tier} id ({len(tok)} digits)")
+            if tier is not None:
+                fails.append(f"{path}:{lineno}: tier {tier} id ({len(tok)} digits)")
+    return fails
+
+
+def scan_credentials(path: str, text: str) -> list[str]:
+    """Report literal credentials without printing values."""
+    fails = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if _POSTGRES_URI_RE.search(line) or _CONNINFO_RE.search(line):
+            fails.append(f"{path}:{lineno}: tracked PostgreSQL DSN with password")
+        elif _PRIVATE_KEY_RE.search(line) or _SECRET_ASSIGNMENT_RE.match(line):
+            fails.append(f"{path}:{lineno}: tracked secret value")
     return fails
 
 
@@ -453,15 +462,15 @@ def scan_derivatives(path: str, text: str) -> list[str]:
 def content_guard(blobs: Mapping[str, bytes], stl_dir: Path) -> GuardResult:
     res = GuardResult()
     ids = load_guard_ids(stl_dir)
-    allow = load_allow(blobs.get(ALLOW_FILE.as_posix())) if ids is not None else []
     for p, blob in blobs.items():
         text = blob.decode("utf-8-sig", errors="replace")
         res.failures += scan_derivatives(p, text)
+        res.failures += scan_credentials(p, text)
         if ids is not None:
-            res.failures += scan_text(p, text, ids, allow, numeric=p not in NUMERIC_SKIP_FILES)
+            res.failures += scan_text(p, text, ids)
     if ids is None:
         res.skipped = True
-        res.notes.append("CONTENT GUARD SKIPPED (GRID meta directory not found; structural checks ran)")
+        res.notes.append("GRID ID CONTENT GUARD SKIPPED (GRID meta directory not found; other checks ran)")
         return res
     n_tokens = len(ids.uuids) + len(ids.series) + len(ids.numeric)
     res.notes.append(f"content guard: {len(blobs)} files, {n_tokens} ids loaded (tiers U/S/N)")
@@ -470,11 +479,6 @@ def content_guard(blobs: Mapping[str, bytes], stl_dir: Path) -> GuardResult:
         res.notes.append(f"content guard NOT checked: id-like column {u} (not selected as an id column)")
     if ids.other_shaped:
         res.notes.append(f"content guard NOT checked: {ids.other_shaped} id values with other shapes")
-    res.notes.append(f"content guard skips numeric tiers S and N for: {', '.join(NUMERIC_SKIP_FILES)}")
-    for a in allow:
-        res.notes.append(f"content guard ALLOW {a.path} token({len(a.token)} digits): {a.reason}")
-        if not a.used:
-            res.failures.append(f"stale allow entry (matches nothing): {a.path} token({len(a.token)} digits)")
     return res
 
 
@@ -489,7 +493,7 @@ def git_guard(repo: Path, stl_dir: Path) -> GuardResult:
     return res
 
 
-# ---- samples checks (run with --all) ----
+# ---- local sample checks (not Git exemptions) ----
 
 
 def _pin_matches(source: str, pins: Mapping[str, str], processed_root: Path) -> bool:
@@ -560,7 +564,7 @@ def check_samples(
         if ids is None:
             res.notes.append("samples: tier U check not run (GRID meta unavailable)")
         else:
-            res.failures += scan_text(f"{SAMPLES_DIR}/{f.name}", f.read_text(encoding="utf-8"), ids, [], numeric=False)
+            res.failures += scan_text(f"{SAMPLES_DIR}/{f.name}", f.read_text(encoding="utf-8"), ids, numeric=False)
         pq_path = processed_root / source / f"{table}.parquet"
         if not pq_path.is_file():
             skipped_subset = True
@@ -573,7 +577,7 @@ def check_samples(
             if _pin_matches(source, pins, processed_root):
                 res.failures.append(f"samples: {msg}")
             else:
-                res.notes.append(f"DRIFT samples: {msg} (run make samples, review, commit)")
+                res.notes.append(f"DRIFT samples: {msg} (regenerate and review locally)")
     if skipped_subset:
         res.skipped = True
         res.notes.append("SAMPLE ROW-SUBSET CHECK SKIPPED (processed tables absent)")

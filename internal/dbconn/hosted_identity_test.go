@@ -3,6 +3,7 @@ package dbconn
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -26,7 +27,8 @@ func TestHostedPoolChecksSessionIdentity(t *testing.T) {
 		{name: "server error", want: ErrConnect},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			config, err := hostedRuntimeConfig("postgresql://c9_runtime:synthetic-fixture@192.0.2.1/game?sslmode=disable")
+			dsn := fmt.Sprintf("postgresql://c9_runtime:%s@192.0.2.1/game?sslmode=disable", "synthetic-fixture")
+			config, err := hostedRuntimeConfig(dsn)
 			if err != nil {
 				t.Fatal("fixture configuration was rejected")
 			}

@@ -38,12 +38,12 @@ def test_grid_dir_name_and_data_paths_fail(repo, stl_dir, stage_files):
             "data/samples/lp_games.csv": "a\n",
             "data/samples/extra.csv": "a\n",
             "data/samples/ATTRIBUTION.md": "ok\n",
-            "docs/plan.md": "x",
+            "moved/row-counts.json": "{}\n",
         },
     )
     f = run(repo, stl_dir).failures
     assert any("GRID dir name" in x for x in f)
-    assert any("docs/plan.md" in x and ".agents/skills/" in x for x in f)
+    assert "tracked row-count snapshot: moved/row-counts.json" in f
     assert any("under data/" in x and "other.txt" in x for x in f)
     assert any("under data/" in x and "extra.csv" in x for x in f)
     assert any("under data/" in x and "lp_games.csv" in x for x in f)
@@ -81,32 +81,49 @@ def test_short_id_passes_and_is_reported(repo, stl_dir, ids, stage_files):
     assert any("NOT token-checked: 1 id values shorter than 5" in n for n in r.notes)
 
 
-def test_uuid_has_no_allow_and_uv_lock_skips_numeric(repo, stl_dir, ids, stage_files):
-    stage_files(
-        repo,
-        {
-            "uv.lock": f"size = {ids['series']}\nid {ids['game']}\n",
-            "config/gitguard_allow.toml": f'[[allow]]\npath = "uv.lock"\ntoken = "{ids["game"]}"\nreason = "x"\n',
-        },
+def test_lockfile_scans_all_grid_id_tiers_except_pypi_artifact_sizes(repo, stl_dir, ids, stage_files):
+    artifact = (
+        'sdist = { url = "https://files.pythonhosted.org/packages/example.tar.gz", '
+        f'hash = "sha256:{"a" * 64}", size = {ids["team"]} }}\n'
     )
-    f = run(repo, stl_dir).failures
-    assert any("uv.lock:2: tier U" in x for x in f)
-    assert not any("uv.lock:1" in x for x in f)
+    stage_files(repo, {"uv.lock": f"size = {ids['series']}\nid = '{ids['game']}'\nnumeric = {ids['team']}\n" + artifact})
+    assert run(repo, stl_dir).failures == [
+        "uv.lock:1: tier S id (7 digits)",
+        "uv.lock:2: tier U id (UUID shape)",
+        "uv.lock:3: tier N id (5 digits)",
+    ]
 
 
-def test_allow_entry_passes_and_is_printed_stale_fails(repo, stl_dir, ids, stage_files):
-    allow = (
-        f'[[allow]]\npath = "d.md"\ntoken = "{ids["team"]}"\nreason = "row count"\n'
-    )
-    stage_files(repo, {"d.md": f"count {ids['team']}\n", "config/gitguard_allow.toml": allow})
-    r = run(repo, stl_dir)
-    assert not r.failures
-    assert any("ALLOW d.md" in n and "row count" in n for n in r.notes)
-    (repo / "config/gitguard_allow.toml").write_text("")
-    assert not run(repo, stl_dir).failures  # The staged allowance, not a local edit, governs the scan.
-    stage_files(repo, {"d.md": "count none\n"})
-    r = run(repo, stl_dir)
-    assert any("stale allow entry" in f for f in r.failures)
+@pytest.mark.parametrize("path", [".env", "fixtures/.env.local", "db/.pgpass", "db/loader.dsn"])
+def test_credential_files_fail_without_grid(repo, tmp_path, stage_files, path):
+    stage_files(repo, {path: "# empty credential file\n"})
+    assert run(repo, tmp_path / "absent").failures == [f"tracked credential file: {path}"]
+
+
+@pytest.mark.parametrize(("path", "line", "kind"), [
+    ("notes.txt", "postgres" + "ql://loader:{value}@db.example.invalid/c9", "PostgreSQL DSN with password"),
+    ("notes.txt", "postgres" + "://db.example.invalid/c9?user=loader&password={value}", "PostgreSQL DSN with password"),
+    ("settings.txt", "host=db.example.invalid user=loader password='{value} with spaces'", "PostgreSQL DSN with password"),
+    (".env.example", "# export PGPASSWORD='{value}'", "secret value"),
+    ("notes.txt", "-----BEGIN OPENSSH " + "PRIVATE KEY----- {value}", "secret value"),
+])
+def test_staged_secrets_fail_without_grid_and_are_not_printed(repo, tmp_path, stage_files, path, line, kind):
+    value = "synthetic-credential-canary"
+    stage_files(repo, {path: line.format(value=value) + "\n"})
+    (repo / path).write_text("clean worktree\n")
+    r = run(repo, tmp_path / "absent")
+    assert r.failures == [f"{path}:1: tracked {kind}"]
+    assert all(value not in msg for msg in r.failures + r.notes)
+
+
+def test_credential_references_and_empty_template_pass_without_grid(repo, tmp_path, stage_files):
+    stage_files(repo, {".env.example": (
+        "# C9_POSTGRES_DSN=\n"
+        "PGPASSWORD=${LOCAL_PASSWORD}\n"
+        'C9_POSTGRES_DSN="$(read_local_dsn)"\n'
+        "# API_KEY=\n"
+    ), "connection.py": "create_connection(host=address, user=role, password=password)\n"})
+    assert not run(repo, tmp_path / "absent").failures
 
 
 def test_sample_csv_no_longer_skips_numeric_ids(repo, stl_dir, ids, stage_files):
@@ -263,7 +280,7 @@ def test_samples_lp_row_mismatch_is_drift_not_failure(repo, tmp_path):
     make_samples(repo, "game_id,handle\nG1,H\nG9,H\n", proc, [{"game_id": "G1", "handle": "H"}])
     r = gitguard.check_samples(repo, proc, specs_for, None, {"gptilt": PIN})
     assert not r.failures
-    assert any(n.startswith("DRIFT samples:") and "1 rows" in n and "run make samples, review, commit" in n for n in r.notes)
+    assert any(n.startswith("DRIFT samples:") and "1 rows" in n and "regenerate and review locally" in n for n in r.notes)
 
 
 def _gptilt_sample(repo, proc, revision):

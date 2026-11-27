@@ -54,7 +54,7 @@ Provide your own authorized data snapshot and UI assets. Private sample CSVs are
 
 3. Start the dedicated local database and load the no-GRID snapshot. Select a local Unix Docker context, not a
    remote context or a forwarded port. Keep the loader DSN confined to the loader subshell; never print it or
-   save it in `.env`. Leave `DOCKER_HOST` and `PGSERVICE` unset for local app provisioning.
+   save it in `.env`. Leave `C9_TARGET_PROFILE`, `DOCKER_HOST` and `PGSERVICE` unset for this local setup.
 
    ```bash
    docker compose up -d --wait postgres
@@ -67,8 +67,8 @@ Provide your own authorized data snapshot and UI assets. Private sample CSVs are
    )
    ```
 
-   Wait for `ETL OK` before starting the app. See the [ETL guide](.agents/skills/etl/SKILL.md#start-and-load)
-   if your existing local volume predates the storage bootstrap.
+   Wait for `ETL OK` before starting the app. Older local volumes may need the one-time
+   [storage bootstrap](bootstrap/etl-storage.sql); Compose does not rerun initialization scripts on existing volumes.
 
 4. Provision the restricted local app login and build the UI and API. Build and development commands fetch pinned
    public art by default. To use an authorized local asset directory instead, set `RIFT_ASSET_DIR`; the
@@ -82,7 +82,7 @@ Provide your own authorized data snapshot and UI assets. Private sample CSVs are
 
    Open the loopback URL printed by the server. For development, run `make dev-api` first, then run `make dev-ui`
    in another terminal with `API_PORT` set to the printed API port. Open the Vite loopback URL.
-   See [Tests and CI](.agents/skills/tests-and-ci/SKILL.md) before running `make test`.
+   To check a checkout without building the app, run `uv run python scripts/validate.py --git-only`.
 
 ## Hosted access
 
@@ -99,8 +99,7 @@ con = duckdb.connect(os.environ["C9_DATA_DIR"] + "/c9.duckdb", read_only=True)
 con.execute("select * from v_row_counts order by 1").fetchall()
 ```
 
-Column-level documentation is in [.agents/skills/dataset/references/data_dictionary.md](.agents/skills/dataset/references/data_dictionary.md); per-source notes (fetch rules,
-extraction rules, invariants) are in [.agents/skills/dataset/references/sources/](.agents/skills/dataset/references/sources/).
+Use `DESCRIBE <view_name>` in DuckDB to inspect a view's columns and types.
 
 ## Sources
 
@@ -136,7 +135,7 @@ side is an LCK team.
 The original project source code is licensed under the [MIT License](LICENSE), © 2026 Dongwook Kim. The MIT grant
 is for source code only. It does not cover third-party artwork, logos, fonts, dependencies, game assets, or raw,
 sample, or derived data. Check each upstream license or permission before use or redistribution. For privately
-generated Leaguepedia and gptilt samples, see [Sample attribution](#sample-attribution).
+generated Leaguepedia and gptilt samples, see [Sample attribution](data/samples/ATTRIBUTION.md).
 
 - **GRID: proprietary.** The data is licensed only for building a hackathon project during the hackathon (see
   `LICENSE.md` in the starter clone). The data and everything derived from it (tables, DuckDB views, ids,
@@ -145,8 +144,8 @@ generated Leaguepedia and gptilt samples, see [Sample attribution](#sample-attri
   the submission only the small excerpts reasonably necessary to demonstrate the project. It also bans commercial use
   (§3(b)), any use after the hackathon (§3(c)), and training or evaluating a model that is made available outside the
   project or used after the hackathon (§3(d)). Do not publish GRID data or GRID-derived aggregates. For a licensed
-  local working copy, the end-of-hackathon purge command is
-  `make clean-grid` (see the Purge section of `.agents/skills/etl/SKILL.md`): it purges GRID from the local PostgreSQL
+  local working copy, run the destructive `make clean-grid` in the same scoped loader environment as the local
+  ETL command above. It purges GRID from the ETL-managed PostgreSQL
   target, deletes `processed/grid`, the manifest and the old DuckDB file, then rebuilds core and the DuckDB file without
   GRID and reloads PostgreSQL. It does not remove the GRID clone at `$STL_DATA_DIR` or other copies. The licence also
   forbids combining the data to identify, profile or contact any individual (§3(e)); the tables hold in-game handles and
@@ -167,14 +166,6 @@ generated Leaguepedia and gptilt samples, see [Sample attribution](#sample-attri
 - **Not endorsed by Riot Games.** Rift Console isn't endorsed by Riot Games and doesn't reflect the views or opinions of
   Riot Games or anyone officially involved in producing or managing League of Legends. League of Legends and Riot
   Games are trademarks or registered trademarks of Riot Games, Inc.
-
-## Row counts
-
-Query `v_row_counts` in your local DuckDB catalog for the counts of your build. Production counts and GRID
-baselines belong outside the tracked tree; do not regenerate this section from them.
-
-<!-- counts:start -->
-<!-- counts:end -->
 
 ## How sources join
 
@@ -241,11 +232,10 @@ $C9_DATA_DIR/
   processed/manifest.json                validation counts and revisions (validate.py --all --write-manifest)
   c9.duckdb                              views only, absolute Parquet paths, plus v_row_counts, v_grid_games_clean
 $STL_DATA_DIR/                           GRID clone (sparse, blobless)
-.agents/skills/dataset/references/       data dictionary and per-source notes
 ```
 
-Tables keep the source's own columns (renamed to snake case) plus canonical patch and key columns; the full column
-list is in the data dictionary. Validation (`scripts/validate.py`) checks dataset invariants.
+Tables keep the source's own columns (renamed to snake case) plus canonical patch and key columns.
+Validation (`scripts/validate.py`) checks dataset invariants.
 
 ## GRID coverage gaps
 
@@ -277,11 +267,9 @@ table here concerns VALORANT.
 - Use synthetic data for tests and examples, not private samples or copies of scraped rows. See the
   [core test fixtures](tests/core/core_synthetic.py) and [gptilt test fixtures](tests/gptilt/gptilt_synthetic.py)
   for examples.
-- The Git guard (`scripts/validate.py --git-only`) checks the current index, not its history. Its legacy sample
-  allow-list does not override the no-samples rule.
-
-<!-- guard:start -->
-<!-- guard:end -->
+- Keep credentials, including PostgreSQL connection settings with passwords, out of Git. The Git guard checks the
+  current index, not its history. Use `--require-content-guard` with an authorized local GRID clone to require the
+  GRID ID scan.
 
 ## Sample attribution
 
