@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Purge GRID from the local PostgreSQL target and rebuild its local dataset without GRID."""
+"""Purge GRID from the verified PostgreSQL target and rebuild its local dataset without GRID."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import re
 import shutil
 import stat
 import sys
-from contextlib import closing
 from pathlib import Path
 
 import duckdb
@@ -22,7 +21,7 @@ from c9data.dbconn import quiet_driver
 from c9data.etl.loader import ReloadError, lock_reload, reload_dataset
 from c9data.etl.mapping import build_layout
 from c9data.etl.schema import ExternalDependencyError, SchemaError, purge_grid
-from c9data.etl.target import TargetError, connect_target
+from c9data.etl.target import TargetError, open_dataset_target
 
 
 def _check_path(path: Path, device: int, *, directory: bool, required: bool = False) -> bool:
@@ -91,8 +90,7 @@ def _verify_paths(p: paths.Paths) -> None:
 @quiet_driver()
 def main() -> int:
     try:
-        p = paths.resolve_paths()
-        with closing(connect_target()) as conn:
+        with open_dataset_target() as (conn, p):
             with conn.transaction(), conn.cursor() as cur:
                 lock_reload(conn, session=True)
                 _verify_paths(p)
@@ -132,7 +130,7 @@ class _Parser(argparse.ArgumentParser):
 
 def cli(argv: list[str] | None = None) -> int:
     parser = _Parser(description=__doc__)
-    parser.add_argument("--yes", action="store_true", help="confirm the local database and file purge")
+    parser.add_argument("--yes", action="store_true", help="confirm the database and file purge")
     if not parser.parse_args(argv).yes:
         parser.error("refusing to purge without --yes")
     return main()

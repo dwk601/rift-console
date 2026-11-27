@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from c9data import paths
-from c9data.etl import cli
+from c9data.etl import cli, target
 from c9data.etl.schema import ExternalDependencyError, SchemaError
 from scripts import clean_grid
 
@@ -45,7 +45,7 @@ def _arrange_driver(monkeypatch, stage):
 def _arrange_etl(monkeypatch, stage):
     if stage == "close":
         closing = SimpleNamespace(close=lambda: _driver_error("psycopg", psycopg.OperationalError))
-        monkeypatch.setattr(cli, "connect_target", lambda: closing)
+        monkeypatch.setattr(target, "connect_target", lambda: closing)
         monkeypatch.setattr(cli, "reload_dataset", lambda *_args, **_kwargs: {})
     else:
         _arrange_driver(monkeypatch, stage)
@@ -56,7 +56,7 @@ def _arrange_clean_grid(monkeypatch, stage):
         _arrange_driver(monkeypatch, stage)
         return
     attr, error = _CLEAN_GRID_FAILURES[stage]
-    monkeypatch.setattr(clean_grid, "connect_target", lambda: SimpleNamespace(
+    monkeypatch.setattr(target, "connect_target", lambda: SimpleNamespace(
         transaction=nullcontext, cursor=nullcontext, close=lambda: None,
     ))
     monkeypatch.setattr(clean_grid, "lock_reload", lambda *_args, **_kwargs: None)
@@ -81,6 +81,7 @@ def test_db_commands_emit_only_fixed_diagnostics(command, stage, message, tmp_pa
     monkeypatch.setenv("STL_DATA_DIR", str(tmp_path / "starter"))
     monkeypatch.setenv("C9_POSTGRES_DSN", f"host=127.0.0.1 port=55432 dbname=c9 user=c9_etl password={_CANARY}")
     monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("C9_TARGET_PROFILE", raising=False)
     monkeypatch.setattr(psycopg, "connect", _refuse_dial)
     if command == "etl":
         _arrange_etl(monkeypatch, stage)

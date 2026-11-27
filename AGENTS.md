@@ -41,7 +41,7 @@ default: `--feature-map` includes it, and `VITE_DEMO_FEATURES=true` does the sam
 (any other value fails the build). Set `RIFT_IMAGE` to the verified image ID and `C9_PUBLIC_ORIGIN` to the HTTPS ingress
 origin, then run `docker compose --env-file /dev/null -f compose.app.yaml up --no-build --pull never app`
 with the hosted credentials and DSN already in the process environment. This runs just the gated app on `127.0.0.1:8080` with no DB or data mount.
-`make etl` loads an existing build into the dedicated local PostgreSQL target; see `etl` for startup and secret handling.
+`make etl` loads an existing build into PostgreSQL (the local `c9-etl` database or the hosted one); see `etl` for startup and secret handling.
 `make validate` checks a local build and writes its ignored manifest. `uv run python scripts/validate.py --git-only`
 checks the Git index without a processed dataset. `make docs` regenerates and checks the schema-only data
 dictionary without local inputs. Pipeline details are in `dataset`.
@@ -58,7 +58,6 @@ dictionary without local inputs. Pipeline details are in `dataset`.
 | Leaguepedia: allow-listed fields only, no player pages, one process, at least 3 s apart, cached | `src/c9data/sources/leaguepedia/fields.py`, `src/c9data/http.py` (`tests/leaguepedia/test_cargo.py`, `tests/common/test_http.py`) |
 | Generate the data dictionary from TableSpecs only; keep counts and crosswalk summaries local | `make docs`, `scripts/render_docs.py --check`, and ignored runtime outputs (`tests/docs/test_render_docs.py`, `tests/docs/test_make_samples.py`) |
 | Parse canonical patch fields with `c9data.patch`; preserve raw source labels | ETL `mapping.py` validates canonical labels and their supplied components (`tests/common/test_patch.py`, `tests/etl/test_mapping.py`) |
-| ETL and GRID purge use only the dedicated local PostgreSQL loader target | `src/c9data/etl/target.py` DSN, role, privilege and bootstrap-marker guards (`tests/etl/test_target.py`, `tests/common/test_clean_grid.py`) |
 | Driver diagnostics and DSNs never reach process output | `src/c9data/dbconn.py` `quiet_driver` and `connect`, `internal/dbconn` sentinel errors (`tests/etl/test_db_diagnostics.py`, `internal/dbconn/dbconn_test.go`) |
 | The app-store integration test uses a test-scoped synthetic DSN for its own private Unix socket, never a supplied DB target or a DSN command-line argument | `internal/appstore/postgres_integration_test.go` |
 | Reload only registered ETL storage, never cascading into app objects | ETL `schema.py` ownership registry and `RESTRICT` operations (`tests/etl/test_schema.py`) |

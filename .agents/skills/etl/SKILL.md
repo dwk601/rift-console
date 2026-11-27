@@ -1,15 +1,14 @@
 ---
 name: etl
-description: Load the local c9 dataset into dedicated PostgreSQL, change ETL storage or migrations, or purge GRID from the processed dataset and PostgreSQL. For fetching and normalization, use dataset.
+description: Load the c9 dataset into PostgreSQL (local or hosted), change ETL storage or migrations, or purge GRID from the processed dataset and PostgreSQL. For fetching and normalization, use dataset.
 ---
 
 # ETL: c9 dataset → PostgreSQL
 
-## Start and load
+## Local target
 
-Use the repo's `c9-etl` Compose project on a local Unix Docker socket only. Do not use a remote Docker context,
-forwarded port, or another database. Compose will not pull the `postgres:16-alpine` image; it must already be
-available locally. From the repo root:
+Leave `C9_TARGET_PROFILE` unset for the repo's `c9-etl` Compose project. Compose will not pull the
+`postgres:16-alpine` image; it must already be available locally. From the repo root:
 
 ```sh
 docker compose up -d --wait postgres
@@ -40,13 +39,45 @@ docker compose exec -T --user postgres postgres psql -Xq --no-password --set=ON_
   --username=postgres --host=/var/run/postgresql --port=55432 --dbname=c9 < bootstrap/etl-storage.sql
 ```
 
+## Private profiles: hosted and disposable
+
+Run from the operator checkout as root in the Linux Docker host namespace. Set `V` to the absolute path to
+Python in the packaged venv configured for this checkout. Choose `PROFILE=hosted` for the Coolify database
+or `PROFILE=disposable` for synthetic proof only:
+
+| Profile | `C9_DATA_DIR` | `STL_DATA_DIR` |
+|---|---|---|
+| `hosted` | `/srv/rift-console/data`, with a root-owned `0700` parent | Separate, existing empty directory |
+| `disposable` | `/var/tmp/c9-v2b-proof/c9-data` | `/var/tmp/c9-v2b-proof/stl-data` |
+
+Both roots must be existing, canonical absolute paths and disjoint; the disposable proof root and both of its
+subdirectories must be root-owned and mode `0700`. At initial bootstrap, pass the exact roots with
+`"$V" scripts/bootstrap_hosted.py bootstrap "$PROFILE" --c9-data-dir "$C9_ROOT" --stl-data-dir "$STL_ROOT"`,
+where `C9_ROOT` and `STL_ROOT` are the chosen absolute paths. Use `"$V" scripts/bootstrap_hosted.py verify "$PROFILE"`
+to check an existing bootstrap without loading. Use `exec` to supply `C9_TARGET_PROFILE`, `C9_DATA_DIR`,
+`STL_DATA_DIR`, and the private loader DSN to the child process; do not set or override them by hand. The load
+and purge commands reverify the profile, roots, and loader connection.
+
+```sh
+# Load an existing build, with or without GRID; no uv required.
+"$V" scripts/bootstrap_hosted.py exec "$PROFILE" -- make etl RUN="$V"
+# Require an already-built no-GRID input; does not purge files.
+"$V" scripts/bootstrap_hosted.py exec "$PROFILE" -- "$V" -m c9data.etl.cli --without-grid
+# Destructive licensed-data purge; see Purge below.
+"$V" scripts/bootstrap_hosted.py exec "$PROFILE" -- make clean-grid RUN="$V"
+```
+
+For synthetic reload and purge checks, follow [verify](../verify/SKILL.md#drive-reload); never use the
+`hosted` profile for proof. The private socket fixtures in `verify` do not need either Docker profile.
+
 ## Load contract
 
-- `make etl` invokes `uv run c9-etl`. It takes a finished `$C9_DATA_DIR/c9.duckdb` and its registered local
-  Parquet inputs, read-only. None are included in the public checkout. Use synthetic fixtures for verification;
-  for an authorized local build, see `dataset`. The loader neither fetches nor writes source files. DuckDB views embed absolute Parquet paths, so rebuild the catalog after moving or copying inputs.
-- The loader accepts both builds, with or without GRID. Use `uv run c9-etl --without-grid` in the same scoped
-  environment to require an already-built no-GRID input. This flag does not purge source files.
+- `make etl` invokes `$(RUN) -m c9data.etl.cli`; `RUN` defaults to `uv run python`. It takes a finished
+  `$C9_DATA_DIR/c9.duckdb` and its registered Parquet inputs, read-only. None are included in the public
+  checkout. For an authorized local build, see `dataset`. The loader neither fetches nor writes source files.
+  DuckDB views embed absolute Parquet paths, so rebuild the catalog after moving or copying inputs.
+- The loader accepts builds with or without GRID. For local targets, use `uv run c9-etl --without-grid` in
+  the same scoped environment to require a no-GRID build. This flag does not purge source files.
 - One transaction applies forward migrations, reconciles registered storage, loads the complete snapshot and
   checks logical row counts and content before commit. Expect `ETL OK: … tables, … rows verified.` Reloading
   unchanged input preserves logical contents. Primary keys come from the `TableSpec`s; input shape and privacy
@@ -74,15 +105,16 @@ docker compose exec -T --user postgres postgres psql -Xq --no-password --set=ON_
 
 ## Purge
 
-`make clean-grid` is destructive. Use it for the licensed-data purge, not routine cleanup or repair. Set the
-intended absolute `C9_DATA_DIR` and `STL_DATA_DIR` and use the same scoped loader environment as above, replacing
-`make etl` with `make clean-grid`. The roots must be disjoint. A missing or unsafe target fails before source-file
-deletion. An object outside the registered ETL storage that depends on a `dataset` or `grid` relation (for example, an
+`make clean-grid` is destructive. Use it for the licensed-data purge, not routine cleanup or repair. For a
+local purge, set the intended absolute, disjoint `C9_DATA_DIR` and `STL_DATA_DIR` and replace `make etl` with
+`make clean-grid` in the scoped local loader environment. For private profiles, use the `exec` purge command
+above. A missing or unsafe target fails before source-file deletion. An object outside the registered ETL storage
+that depends on a `dataset` or `grid` relation (for example, an
 `app` view over a GRID crosswalk column) makes the database purge refuse and roll back before any deletion; remove that
 dependency first, then rerun. The command commits the PostgreSQL GRID purge first, removes the old catalog, processed GRID
 files and manifest, then rebuilds core and DuckDB and reloads without GRID. Expect
 `clean-grid OK: … tables, … rows verified without GRID.` The database and filesystem are not one transaction: if the
 rebuild or reload fails after the purge commits, the database purge is not rolled back. After fixing the cause, rerun
-`make clean-grid`: GRID is already gone from PostgreSQL, so the rerun rebuilds the files and reloads without GRID. The
-separate GRID clone and copies outside these managed outputs are untouched. Never use `CASCADE` to force a purge. See
-`verify` for the disposable proof.
+the same purge command: GRID is already gone from PostgreSQL, so the rerun rebuilds the files and reloads without GRID.
+The separate GRID clone and copies outside these managed outputs are untouched. Never use `CASCADE` to force a purge.
+See [verify: Drive purge on scratch only](../verify/SKILL.md#drive-purge-on-scratch-only).

@@ -29,7 +29,7 @@ db:
 	$(RUN) scripts/build_duckdb.py
 
 etl:
-	uv run c9-etl
+	$(RUN) -m c9data.etl.cli
 
 samples:
 	$(RUN) scripts/make_samples.py

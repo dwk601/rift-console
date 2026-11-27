@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import sys
-from contextlib import closing
 
 import psycopg
 
 from c9data.dbconn import quiet_driver
 from c9data.etl.loader import ReloadError, reload_dataset
-from c9data.etl.target import TargetError, connect_target
-from c9data.paths import PathsError, resolve_paths
+from c9data.etl.target import TargetError, open_dataset_target
+from c9data.paths import PathsError
 
 
 class _Parser(argparse.ArgumentParser):
@@ -25,13 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--without-grid", action="store_true", help="require an existing no-GRID build")
     args = parser.parse_args(argv)
     try:
-        data_dir = resolve_paths().c9_data_dir
-    except (PathsError, OSError, ValueError, RuntimeError):
+        with open_dataset_target() as (conn, p):
+            counts = reload_dataset(conn, p.c9_data_dir, require_without_grid=args.without_grid)
+    except PathsError:
         print("FAIL ETL: could not resolve the local dataset root.", file=sys.stderr)
         return 2
-    try:
-        with closing(connect_target()) as conn:
-            counts = reload_dataset(conn, data_dir, require_without_grid=args.without_grid)
     except (TargetError, ReloadError) as exc:
         print(f"FAIL ETL: {exc}", file=sys.stderr)
         return 1

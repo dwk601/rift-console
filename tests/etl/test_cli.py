@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import sys
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -110,17 +112,21 @@ def _build(root, *, grid=True, players=True, game="synthetic-first", reporting=F
 
 
 def _environment(db, root):
-    return {**os.environ, "C9_POSTGRES_DSN": db.dsn, "C9_DATA_DIR": str(root), "UV_OFFLINE": "1"}
+    env = {**os.environ, "C9_POSTGRES_DSN": db.dsn, "C9_DATA_DIR": str(root), "UV_OFFLINE": "1"}
+    env.pop("C9_TARGET_PROFILE", None)
+    return env
 
 
-def _drive(db, root, *args, make=False, wrong_target=False):
+def _drive(db, root, *args, make=False, wrong_target=False, packaged_bin=None):
     env = _environment(db, root)
     if wrong_target:
         env["C9_POSTGRES_DSN"] = "not-a-dsn-with-synthetic-secret"
-    result = subprocess.run(
-        ["make", "etl"] if make else ["uv", "run", "c9-etl", *args], cwd=_REPO, env=env,
-        capture_output=True, text=True, timeout=45,
-    )
+    if packaged_bin is not None:
+        env["PATH"] = f"{packaged_bin}{os.pathsep}{os.defpath}"
+        command = ["make", "etl", f"RUN={sys.executable}"]
+    else:
+        command = ["make", "etl"] if make else ["uv", "run", "c9-etl", *args]
+    result = subprocess.run(command, cwd=_REPO, env=env, capture_output=True, text=True, timeout=45)
     if wrong_target:
         assert "synthetic-secret" not in result.stderr + result.stdout
     return result
@@ -171,9 +177,14 @@ def test_make_etl_and_cli_repeat_then_load_no_grid(target_db, tmp_path):
     assert target_db.admin("SELECT source FROM dataset.core_champion_aliases_base;") == "leaguepedia"
     oid = target_db.admin("SELECT 'dataset.core_games_base'::regclass::oid;")
     logical_state = _logical_state(target_db, expected)
-    repeat = _drive(target_db, full)
+    packaged_bin = tmp_path / "packaged-bin"
+    packaged_bin.mkdir()
+    # On macOS, psycopg may need pg_config to locate the installed libpq.
+    if pg_config := shutil.which("pg_config"):
+        (packaged_bin / "pg_config").symlink_to(Path(pg_config).resolve())
+    repeat = _drive(target_db, full, packaged_bin=packaged_bin)
     assert repeat.returncode == 0, repeat.stderr
-    assert repeat.stdout.strip() == first.stdout.splitlines()[-1]
+    assert repeat.stdout.splitlines()[-1] == first.stdout.splitlines()[-1]
     assert _counts(target_db) == expected
     assert _logical_state(target_db, expected) == logical_state
     assert target_db.admin("SELECT 'dataset.core_games_base'::regclass::oid;") == oid
