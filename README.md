@@ -5,6 +5,10 @@ Rift Console is a League of Legends scouting and draft-planning tool built for t
 pipeline normalizes source data into Parquet and builds a DuckDB catalog. The ETL loads that snapshot into PostgreSQL,
 which the Go API and Solid web UI use for scouting reports and draft planning.
 
+## Built with
+
+Python (uv, DuckDB), Go, PostgreSQL and SolidJS. Part of the code was written in a JetBrains IDE.
+
 ## Screens
 
 | Screen | Route | Purpose |
