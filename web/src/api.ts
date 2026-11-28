@@ -10,6 +10,12 @@ export class ApiError extends Error {
   }
 }
 
+export const sessionLostEvent = "rift:session-lost";
+
+export function reloadDocument() {
+  window.location.reload();
+}
+
 export async function apiJson<T>(
   path: `/api/${string}`,
   options: Omit<RequestInit, "mode" | "credentials" | "redirect" | "body"> & { json?: unknown } = {},
@@ -26,16 +32,48 @@ export async function apiJson<T>(
   const body = json === undefined ? undefined : JSON.stringify(json);
   if (body !== undefined) headers.set("Content-Type", "application/json");
 
+  return requestJson<T>(url.pathname + url.search, { ...init, headers, body });
+}
+
+export async function hostedSession(signal: AbortSignal): Promise<string | undefined> {
+  let result: { hosted?: unknown; csrf?: unknown } | null;
+  try {
+    result = await apiJson<typeof result>("/api/v1/session", { method: "GET", signal, cache: "no-store" });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return;
+    throw error;
+  }
+  if (result?.hosted !== true || typeof result.csrf !== "string" || !result.csrf) {
+    throw new ApiError("invalid-response");
+  }
+  return result.csrf;
+}
+
+export async function logout(csrf: string, signal: AbortSignal): Promise<void> {
+  await requestJson<unknown>("/auth/logout", {
+    method: "POST", signal, cache: "no-store",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ csrf }),
+  }, 200);
+}
+
+async function requestJson<T>(path: string, init: RequestInit, expectedStatus?: number): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url.pathname + url.search, {
-      ...init, headers, body, mode: "same-origin", credentials: "same-origin", redirect: "error",
+    response = await fetch(path, {
+      ...init, mode: "same-origin", credentials: "same-origin", redirect: "error",
     });
   } catch {
     init.signal?.throwIfAborted();
     throw new ApiError("network");
   }
-  if (!response.ok) throw new ApiError("http", response.status);
+  if (response.status === 401) {
+    init.signal?.throwIfAborted();
+    window.dispatchEvent(new Event(sessionLostEvent));
+  }
+  if (!response.ok || (expectedStatus !== undefined && response.status !== expectedStatus)) {
+    throw new ApiError("http", response.status);
+  }
 
   const mime = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
   if (mime !== "application/json" && !mime?.endsWith("+json")) {

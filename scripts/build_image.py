@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 IMAGE_RECIPE = "scripts/image"
 SOURCE = re.compile(
     rf"{IMAGE_RECIPE}/(Dockerfile|\.dockerignore)|go\.(mod|sum)|cmd/rift-console/[a-z][a-z0-9_]*\.go|"
+    r"cmd/rift-console/login/(index\.html|login\.css|login\.js|mark\.svg)|"
     r"internal/(appstore|dbconn|draft|draftapi|reportapi|reporting)/[a-z][a-z0-9_]*\.go|"
     r"internal/(appstore/migrations|reporting/sql)/[a-z0-9_]+\.sql|"
     r"web/(index\.html|package(-lock)?\.json|tsconfig\.json|vite\.config\.ts|scripts/(copy|fetch)-assets\.mjs)|"

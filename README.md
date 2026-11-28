@@ -86,8 +86,30 @@ Provide your own authorized data snapshot and UI assets. Private sample CSVs are
 
 ## Hosted access
 
-For a hosted instance, use the URL and access instructions supplied by its operator. The commands above are for
-local development, not hosted deployment.
+Open the HTTPS URL supplied by the operator and enter the judge credentials on the Rift Console sign-in page.
+Sign-in reloads that same URL, including any query and screen link. This is a restricted Cloud9 × JetBrains hackathon
+preview. Only authorized judges and organizers may access GRID-derived reports; do not redistribute them. The commands
+above are for local development, where no judge sign-in is required.
+
+### Hosted gate: operator reference
+
+- Keep the service behind HTTPS ingress, with the upstream reachable only by that ingress. Preserve the public `Host`
+  and browser `Origin`; configure `C9_PUBLIC_ORIGIN` (or `-public-origin`) as `https://hostname[:port]`, with no path.
+  The app does not trust forwarded host, protocol, or client IP headers. Keep any upstream cache disabled for this app.
+- Supply the existing judge credential settings (`C9_BASIC_AUTH_USER` and `C9_BASIC_AUTH_PASSWORD`) as runtime secrets.
+  The names are retained for compatibility; HTTP Basic auth is not accepted. Do not put credentials in URLs, build
+  arguments, or request logs. `/healthz` and `/api/v1/health` are session-gated; use a private TCP probe if the platform
+  needs a probe without judge credentials.
+- Run one active replica. A process-local signing key and session list are renewed on restart, signing everyone out.
+  Sessions last at most 12 hours, never past **2027-02-03 23:00 UTC**, even for in-flight responses. To invalidate every
+  session, restart the service. To rotate the shared judge credentials, update the runtime secrets and restart.
+- Sign-in permits 10 credential submissions per transport peer and 60 across the service per one-minute window; an
+  ingress peer may be shared by many judges. `429` includes `Retry-After`. The sign-in form expires after 15 minutes;
+  refresh it before retrying if prompted.
+- Hosted `GET /api/v1/session` returns `{ "hosted": true, "csrf": "…" }` for an active session, `401` JSON without one
+  before cutoff, and `404` on loopback. `POST /auth/logout` requires that session, its `csrf` form field, and the exact
+  public `Origin`. It revokes the session and returns `200` JSON. `POST /auth/login` likewise requires the exact `Origin`
+  and the CSRF token from the sign-in page. Both use URL-encoded form bodies.
 
 ## Query the local dataset
 

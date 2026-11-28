@@ -4,12 +4,16 @@ import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "../src/App";
+import { reloadDocument } from "../src/api";
 import { EmptyState, ErrorState, LoadingState } from "../src/components/RequestStates";
 import type { H2HReport, H2HTeam } from "../src/features/compare/contracts";
 import type { DraftBoard, SeriesSummary } from "../src/features/draft/contracts";
 import type { Catalog, Filters, LeagueReport, MacroReport, RosterReport } from "../src/features/reports/contracts";
 
-const agent = createAgent();
+vi.mock(import("../src/api"), async (original) => ({ ...await original(), reloadDocument: vi.fn() }));
+
+let allowLogout = false;
+const agent = createAgent({ allow: (step) => !step.confirm || allowLogout });
 let cleanup: (() => void) | undefined;
 
 function mount(component: () => JSX.Element) {
@@ -37,6 +41,7 @@ function stubReports(override?: (url: URL, init: RequestInit) => Response | Prom
     if (supplied) return supplied;
     const filters = Object.fromEntries(url.searchParams) as Filters;
     const cohort = { filters, games: 4 };
+    if (url.pathname === "/api/v1/session") return json({}, 404);
     if (url.pathname === "/api/v1/catalog") return json(catalog);
     if (url.pathname === "/api/v1/draft/series") return json({ series: [] });
     if (/^\/api\/v1\/draft\/series\/\d+\/plans$/.test(url.pathname)) return json({ plans: [], gameRevisionsAvailable: true });
@@ -86,10 +91,119 @@ async function answer(question: string) {
 
 afterEach(() => {
   cleanup?.();
+  cleanup = undefined;
+  allowLogout = false;
+  vi.mocked(reloadDocument).mockReset();
   localStorage.clear();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
+});
+
+test("does not show logout or errors when the loopback session endpoint returns 404", async () => {
+  const fetch = stubReports();
+  history.replaceState(null, "", "/#/features");
+  mount(() => <App demoFeatures />);
+  await screen.findByRole("heading", { name: "Feature Map" });
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/v1/session", expect.objectContaining({ method: "GET", cache: "no-store" }));
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(reloadDocument).not.toHaveBeenCalled();
+});
+
+test("only enables logout after a valid hosted session response", async () => {
+  stubReports((url) => url.pathname === "/api/v1/session" ? json({ hosted: true, csrf: 42 }) : undefined);
+  history.replaceState(null, "", "/#/features");
+  mount(() => <App demoFeatures />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not check your session");
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  expect(reloadDocument).not.toHaveBeenCalled();
+});
+
+test("hosted logout keeps keyboard focus while pending, reports failure and only reloads after JSON 200", async () => {
+  let startSession!: (response: Response) => void;
+  let finishLogout!: (response: Response) => void;
+  const fetch = stubReports((url) => {
+    if (url.pathname === "/api/v1/session") return new Promise((resolve) => { startSession = resolve; });
+    if (url.pathname === "/auth/logout") return new Promise((resolve) => { finishLogout = resolve; });
+  });
+  history.replaceState(null, "", "/?outer=a%2Bb#/features?value=%2f+%20");
+  const url = location.href;
+  mount(() => <App demoFeatures />);
+  expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  startSession(json({ hosted: true, csrf: "fixture +&=" }));
+  const button = await screen.findByRole("button", { name: "Log out" });
+  expect(button.closest("header")).toBe(screen.getByRole("button", { name: "Search" }).closest("header"));
+  const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
+  expect(controls.every((entry) => !!entry.label)).toBe(true);
+  expect(controls.some((entry) => entry.label === "Log out")).toBe(true);
+  const action = { steps: [{ ref: "Log out", action: "press" }] };
+  expect((await agent.act(action)).ok).toBe(false);
+  const posts = () => fetch.mock.calls.filter(([path]) => path === "/auth/logout");
+  expect(posts()).toEqual([]);
+
+  const user = userEvent.setup();
+  screen.getByRole("button", { name: "Search" }).focus();
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard("{Enter}");
+  expect((await screen.findByRole("status")).textContent).toBe("Logging out…");
+  expect(document.activeElement).toBe(button);
+  await user.keyboard(" ");
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0][1]).toMatchObject({ method: "POST", mode: "same-origin", credentials: "same-origin",
+    redirect: "error", headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" } });
+  expect(String(posts()[0][1].body)).toBe("csrf=fixture+%2B%26%3D");
+
+  finishLogout(new Response("<html>not JSON</html>", { headers: { "Content-Type": "text/html" } }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("Could not log out. Try again.");
+  expect(button.getAttribute("aria-describedby")).toBe(alert.id);
+  expect(document.activeElement).toBe(button);
+  expect(reloadDocument).not.toHaveBeenCalled();
+
+  allowLogout = true;
+  const retry = agent.act(action);
+  await waitFor(() => expect(posts()).toHaveLength(2));
+  finishLogout(json({ ok: true }));
+  expect((await retry).ok).toBe(true);
+  expect(reloadDocument).toHaveBeenCalledExactlyOnceWith();
+  expect(location.href).toBe(url);
+});
+
+test("an unauthorized session probe hands even a data-free route back to the server", async () => {
+  const fetch = stubReports((url) => url.pathname === "/api/v1/session" ? json({}, 401) : undefined);
+  history.replaceState(null, "", "/#/features?tour=6");
+  mount(() => <App demoFeatures />);
+  await screen.findByRole("heading", { name: "Your session has ended" });
+  expect(reloadDocument).toHaveBeenCalledExactlyOnceWith();
+  expect(location.hash).toBe("#/features?tour=6");
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test("session loss reloads the exact URL only once even when unauthorized persists after remount", async () => {
+  const fetch = stubReports((url) => {
+    if (url.pathname === "/api/v1/session") return json({ hosted: true, csrf: "fixture" });
+    if (url.pathname === "/api/v1/league" || url.pathname === "/api/v1/catalog") return json({}, 401);
+  });
+  history.replaceState({ unrelated: "keep" }, "", "/?outer=1&outer=%2f#/league?stage=Synthetic%2fCup&extra=+%20");
+  const url = location.href;
+  mount(() => <App />);
+  await screen.findByRole("heading", { name: "Your session has ended" });
+  expect(reloadDocument).toHaveBeenCalledExactlyOnceWith();
+  expect(location.href).toBe(url);
+  expect(history.state.unrelated).toBe("keep");
+  expect(fetch.mock.calls.every(([, init]) => !init.method || init.method === "GET")).toBe(true);
+
+  cleanup?.();
+  mount(() => <App />);
+  const recovery = await screen.findByRole("heading", { name: "Your session has ended" });
+  expect(document.activeElement).toBe(recovery);
+  expect(reloadDocument).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("banner")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Reload page" }));
+  expect(reloadDocument).toHaveBeenCalledTimes(2);
+  expect(location.href).toBe(url);
 });
 
 test("defaults to Draft Room and updates navigation, heading and focus on hash navigation", async () => {
@@ -418,6 +532,29 @@ test("lets Draft set up a series when all saves are complete and transfers the c
   ]);
 });
 
+test("a draft mutation that returns 401 is never replayed, including after a remount", async () => {
+  const fetch = stubReports((url, init) => {
+    if (url.pathname === "/api/v1/session") return json({ hosted: true, csrf: "fixture" });
+    if (url.pathname === seriesPath && init.method === "POST") return json({}, 401);
+  });
+  history.replaceState(null, "", "/?outer=keep#/draft?query=%2F+%20");
+  const url = location.href;
+  mount(() => <App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Set up series" }));
+  await screen.findByText("Your team");
+  await choose("Your team", "Cedar");
+  await choose("Opponent", "Sample Nine");
+  await userEvent.click(screen.getByRole("button", { name: "Create series" }));
+  await screen.findByRole("heading", { name: "Your session has ended" });
+  expect(reloadDocument).toHaveBeenCalledExactlyOnceWith();
+  expect(location.href).toBe(url);
+
+  cleanup?.();
+  mount(() => <App />);
+  await screen.findByRole("button", { name: "Set up series" });
+  expect(fetch.mock.calls.filter(([, init]) => init.method === "POST").map(([path]) => path)).toEqual([seriesPath]);
+});
+
 test("shows the demo tour only when enabled and takes visitors to working screens without loading sample data", async () => {
   const fetch = stubReports();
   history.replaceState(null, "", "/#/features/");
@@ -432,7 +569,7 @@ test("shows the demo tour only when enabled and takes visitors to working screen
   const tour = within(screen.getByRole("main"));
   expect(tour.getAllByRole("link").map((link) => link.getAttribute("href")))
     .toEqual(["#/draft", "#/brief", "#/scouting", "#/compare", "#/plans", "#/league"]);
-  expect(fetch).not.toHaveBeenCalled();
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/session", "/api/v1/session"]);
   await userEvent.click(tour.getByRole("link", { name: "Head to Head" }));
   await screen.findByRole("heading", { name: "Not enough LCK teams to compare" });
   await runCommand(userEvent.setup(), "Open Feature Map");

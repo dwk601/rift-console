@@ -54,6 +54,7 @@ function stubApi(override?: (path: string, init: RequestInit) => Response | Prom
     const response = override?.(path, init);
     if (response) return response;
     if (init.method === "GET") {
+      if (path === "/api/v1/session") return json({}, 404);
       if (path === "/api/v1/catalog") return json(catalog);
       if (path === seriesPath) return json(series);
       if (path === `${seriesPath}/72`) return json({ seriesId: 72, format: 5, games });

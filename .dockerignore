@@ -10,6 +10,12 @@
 !web/vite.config.ts
 !web/scripts/fetch-assets.mjs
 !cmd/rift-console/hosted_expiry.go
+!cmd/rift-console/hosted_auth.go
+!cmd/rift-console/hosted_login.go
+!cmd/rift-console/login/index.html
+!cmd/rift-console/login/login.css
+!cmd/rift-console/login/login.js
+!cmd/rift-console/login/mark.svg
 !cmd/rift-console/hosted.go
 !cmd/rift-console/http.go
 !cmd/rift-console/main.go

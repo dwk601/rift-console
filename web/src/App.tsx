@@ -2,6 +2,7 @@ import { createRouter, hashHistory, useLocation, useNavigate } from "@solidjs/ro
 import { Button } from "@ui-sdk/solid/button";
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/solid/dialog";
 import { createContext, createEffect, createMemo, createSignal, Errored, For, Match, Show, Switch, useContext } from "solid-js";
+import { reloadDocument, sessionLostEvent } from "./api";
 import { AppShell } from "./components/AppShell";
 import { CommandEvidenceCitation, CommandPalette } from "./components/CommandPalette";
 import { ReportEvidence } from "./components/ReportEvidence";
@@ -124,7 +125,51 @@ const Router = createRouter({
   routes: [{ path: "*screen", component: Screen }],
 });
 
+const sessionReloadKey = "riftSessionReloaded";
+
+function SessionEnded() {
+  let heading!: HTMLHeadingElement;
+  createEffect(() => 0, () => heading.focus());
+  return <main class="main-content">
+    <div class="state-panel">
+      <h1 class="page-title" ref={heading} tabindex={-1}>Your session has ended</h1>
+      <p>Reload this page to sign in again.</p>
+      <div class="state-actions"><Button class="button" onClick={reloadDocument}>Reload page</Button></div>
+    </div>
+  </main>;
+}
+
 export function App(props: { demoFeatures?: boolean }) {
+  const [sessionEnded, setSessionEnded] = createSignal(false);
+  let leaving = false;
+  const endSession = (userInitiated: boolean) => {
+    if (leaving) return;
+    leaving = true;
+    setSessionEnded(true);
+    if (userInitiated) {
+      reloadDocument();
+      return;
+    }
+    // Keep the latch on this history entry across a full reload, without changing the URL.
+    if (window.history.state?.[sessionReloadKey]) return;
+    try {
+      window.history.replaceState({ ...window.history.state, [sessionReloadKey]: true }, "");
+    } catch {
+      return; // If the latch cannot persist, leave reload to the user.
+    }
+    reloadDocument();
+  };
+  createEffect(() => 0, () => {
+    const lost = () => endSession(false);
+    window.addEventListener(sessionLostEvent, lost);
+    return () => window.removeEventListener(sessionLostEvent, lost);
+  });
+  return <Show when={!sessionEnded()} fallback={<SessionEnded />}>
+    <ConsoleRoutes demoFeatures={props.demoFeatures} onLogout={() => endSession(true)} />
+  </Show>;
+}
+
+function ConsoleRoutes(props: { demoFeatures?: boolean; onLogout: () => void }) {
   const demoFeatures = () => props.demoFeatures ?? (import.meta.env.VITE_DEMO_FEATURES === "true");
   return (
     <Router>{(router) => {
@@ -141,7 +186,8 @@ export function App(props: { demoFeatures?: boolean }) {
       } }}>
         <AppShell route={route()} demoFeatures={demoFeatures()} presentation={presentation()}
           series={inSeries() ? <SavedSeriesPicker selection={model.selection} /> : undefined}
-          headerActions={<CommandPalette demoFeatures={demoFeatures()} />}>
+          headerActions={<CommandPalette demoFeatures={demoFeatures()} />}
+          onLogout={props.onLogout}>
           {router.children}
         </AppShell>
       </ShellContext>;

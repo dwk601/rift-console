@@ -17,13 +17,9 @@ func (c *hostedConfig) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		if !c.allowsHost(r.Host) {
 			http.Error(w, "Only the configured public authority is allowed.", http.StatusForbidden)
-			return
-		}
-		if !c.authenticates(r) {
-			w.Header().Set("WWW-Authenticate", basicChallenge)
-			http.Error(w, "Authentication required.", http.StatusUnauthorized)
 			return
 		}
 		started := time.Now()
@@ -35,7 +31,7 @@ func (c *hostedConfig) protect(next http.Handler) http.Handler {
 		ctx, cancel := context.WithDeadline(r.Context(), c.cutoff)
 		defer cancel()
 		out := &hostedResponse{header: w.Header().Clone()}
-		next.ServeHTTP(out, r.WithContext(ctx))
+		c.serveGate(out, r.WithContext(ctx), next, started)
 		if !time.Now().Before(c.cutoff) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			denyExpired(w)
 			return

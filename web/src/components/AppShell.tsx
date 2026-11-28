@@ -1,6 +1,8 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { Button } from "@ui-sdk/solid/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible";
+import { hostedSession, logout } from "../api";
 import { defaultScreen, screenLinks, screens, type ScreenPath } from "../routes";
 import { Icon } from "./Icon";
 
@@ -12,6 +14,7 @@ interface AppShellProps {
   seriesContext?: JSX.Element;
   series?: JSX.Element;
   headerActions?: JSX.Element;
+  onLogout: () => void;
   mobileActions?: JSX.Element;
   children: JSX.Element;
 }
@@ -43,6 +46,47 @@ function BrandImage(props: { file: string; class: string; fallback?: string }) {
         alt={props.fallback ?? ""} onError={() => setFailed(true)} />
     </Show>
   );
+}
+
+function SessionLogout(props: { onLogout: () => void }) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  onCleanup(() => controller.abort());
+  const [csrf, setCsrf] = createSignal<string>();
+  const [pending, setPending] = createSignal(false);
+  const [error, setError] = createSignal<string>();
+  let button!: HTMLButtonElement;
+
+  createEffect(() => 0, () => {
+    void hostedSession(signal).then((token) => {
+      if (!signal.aborted) setCsrf(token);
+    }, () => {
+      if (!signal.aborted) setError("Could not check your session. Reload the page to try again.");
+    });
+  });
+
+  const submit = async (token: string) => {
+    if (pending()) return;
+    setError(undefined);
+    setPending(true);
+    button.focus({ preventScroll: true });
+    try {
+      await logout(token, signal);
+      if (!signal.aborted) props.onLogout();
+    } catch {
+      if (!signal.aborted) setError("Could not log out. Try again.");
+    } finally {
+      if (!signal.aborted) setPending(false);
+    }
+  };
+
+  return <>
+    <Show when={csrf()}>{(token) => <Button ref={button} class="button logout-button"
+      data-agent-confirm="Logs out of Rift Console" aria-describedby={error() ? "session-feedback" : undefined}
+      pendingAnnouncement="" onClick={() => submit(token())}>Log out</Button>}</Show>
+    {pending() && <p class="session-feedback" role="status">Logging out…</p>}
+    {error() && <p class="session-feedback" id="session-feedback" role="alert">{error()}</p>}
+  </>;
 }
 
 export function AppShell(props: AppShellProps) {
@@ -80,7 +124,10 @@ export function AppShell(props: AppShellProps) {
             <Show when={props.seriesContext}><div class="series-context">{props.seriesContext}</div></Show>
           </div>
         </Show>
-        <Show when={!props.presentation && props.headerActions}><div class="header-actions">{props.headerActions}</div></Show>
+        <div class="header-actions">
+          <Show when={!props.presentation}>{props.headerActions}</Show>
+          <SessionLogout onLogout={props.onLogout} />
+        </div>
       </header>
       <div class="shell-layout">
         <Show when={props.series && !props.presentation}>

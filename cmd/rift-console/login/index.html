@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Judge sign-in · Rift Console</title>
+  <link rel="icon" href="/login/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/login/login.css">
+  <script src="/login/login.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <span class="wordmark"><img src="/login/mark.svg" alt="" width="28" height="28"> Rift Console</span>
+      <span class="badge"><span></span> Judge preview</span>
+    </div>
+  </header>
+  <main class="frame preview">
+    <div class="event">
+      <p class="eyebrow">Cloud9 × JetBrains hackathon</p>
+      <p class="event-title">Sky’s The Limit <span>2026</span></p>
+      <p class="tagline">League of Legends scouting and draft planning, built for the coaching desk.</p>
+      <svg class="rift-linework" viewBox="0 0 480 224" fill="none" aria-hidden="true">
+        <defs>
+          <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M24 0H0v24" stroke="#263345" stroke-width="1"/>
+          </pattern>
+          <linearGradient id="trail" x1="48" y1="190" x2="408" y2="42" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#4c6b83"/>
+            <stop offset=".55" stop-color="#c8aa6e"/>
+            <stop offset="1" stop-color="#665b47"/>
+          </linearGradient>
+        </defs>
+        <path d="M15.5 40V15.5H40m400 0h24.5V40m0 144v24.5H440m-400 0H15.5V184" stroke="#53647b"/>
+        <rect x="24" y="24" width="432" height="176" fill="url(#grid)"/>
+        <path d="m68 174 87-101 102 57 130-95M68 174l83 4 106-48 130 51m0-146v146" stroke="#3b4c62" stroke-dasharray="4 5"/>
+        <path d="M68 174h58l83-66h62l71-57h45" stroke="url(#trail)" stroke-width="2"/>
+        <circle cx="68" cy="174" r="8" fill="#121822" stroke="#7699b4"/>
+        <circle cx="387" cy="51" r="8" fill="#121822" stroke="#c8aa6e"/>
+        <path d="m240 70 33 19v38l-33 19-33-19V89z" fill="#121822" stroke="#c8aa6e" stroke-width="2"/>
+        <path d="m240 90 15 9v18l-15 9-15-9V99z" fill="#eef2f6"/>
+      </svg>
+    </div>
+    <section class="card" aria-labelledby="sign-in-title">
+      <p class="eyebrow">Restricted access</p>
+      <h1 id="sign-in-title">Sign in</h1>
+      <p class="intro">Use the judge credentials supplied by the project team.</p>
+      <form id="judge-login" method="post" action="/auth/login">
+        <input type="hidden" name="csrf" value="{{.}}">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="password-control">
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button id="password-toggle" type="button" aria-controls="password" aria-label="Show password" hidden>Show</button>
+          </div>
+        </div>
+        <p id="login-error" class="error" role="alert"></p>
+        <button id="sign-in" class="submit" type="submit" disabled>
+          <span id="sign-in-label">Sign in</span>
+          <svg viewBox="0 0 20 20" width="20" height="20" fill="none" aria-hidden="true"><path d="M3.5 10h12m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <p id="login-status" class="visually-hidden" role="status"></p>
+        <noscript><p class="noscript">Enable JavaScript to sign in.</p></noscript>
+      </form>
+      <aside class="license" aria-label="GRID license notice">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" aria-hidden="true"><path d="M12 22s7-3.5 7-9V5l-7-3-7 3v8c0 5.5 7 9 7 9Z" stroke="currentColor" stroke-width="1.5"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div><strong>GRID license notice</strong><p>GRID-derived reports are restricted to authorized hackathon judges and organizers. Do not redistribute.</p></div>
+      </aside>
+    </section>
+  </main>
+  <footer class="footer"><div class="frame">Rift Console <span aria-hidden="true">/</span> Hackathon judge access</div></footer>
+</body>
+</html>

@@ -31,10 +31,10 @@ func TestHostedStartupFailsClosed(t *testing.T) {
 		name, user, password, origin, envOrigin, want string
 		dbMissing                                     bool
 	}{
-		{name: "missing password", user: fixtureUser, origin: publicOrigin, want: "requires valid Basic auth credentials"},
-		{name: "blank password", user: fixtureUser, password: " \t", origin: publicOrigin, want: "requires valid Basic auth credentials"},
-		{name: "missing user", password: fixturePassword, origin: publicOrigin, want: "requires valid Basic auth credentials"},
-		{name: "invalid user", user: "viewer:extra", password: fixturePassword, origin: publicOrigin, want: "requires valid Basic auth credentials"},
+		{name: "missing password", user: fixtureUser, origin: publicOrigin, want: "requires valid judge sign-in credentials"},
+		{name: "blank password", user: fixtureUser, password: " \t", origin: publicOrigin, want: "requires valid judge sign-in credentials"},
+		{name: "missing user", password: fixturePassword, origin: publicOrigin, want: "requires valid judge sign-in credentials"},
+		{name: "invalid user", user: "viewer:extra", password: fixturePassword, origin: publicOrigin, want: "requires valid judge sign-in credentials"},
 		{name: "missing origin", user: fixtureUser, password: fixturePassword, want: "requires -public-origin"},
 		{name: "cleartext origin", user: fixtureUser, password: fixturePassword, origin: "http://" + publicHost, want: "requires -public-origin"},
 		{name: "origin with path", user: fixtureUser, password: fixturePassword, origin: publicOrigin + "/ui", want: "requires -public-origin"},
@@ -92,7 +92,7 @@ func TestHostedOptionsStarRequiresAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized || !strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Basic ") {
+	if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != "" {
 		t.Fatalf("OPTIONS * returned %d without enforcing the auth gate", res.StatusCode)
 	}
 }
@@ -129,7 +129,8 @@ func TestHostedConsoleRoutes(t *testing.T) {
 		status                                                         int
 		body                                                           string
 	}{
-		{name: "index requires auth", path: "/", status: 401},
+		{name: "root sign-in", path: "/?next=https://foreign.invalid", status: 200, body: "Judge sign-in"},
+		{name: "index alias sign-in", path: "/index.html", status: 200, body: "Judge sign-in"},
 		{name: "asset requires auth", path: "/assets/app.js", status: 401},
 		{name: "health requires auth", path: "/healthz", status: 401},
 		{name: "health requires configured host", path: "/healthz", host: "upstream.example.invalid", auth: "valid", forwarded: true, status: 403},
@@ -144,10 +145,9 @@ func TestHostedConsoleRoutes(t *testing.T) {
 		{name: "report requires auth", path: reportPath, status: 401},
 		{name: "draft requires auth", method: "POST", path: draftPath, status: 401},
 		{name: "unknown route requires auth", path: "/unknown", status: 401},
-		{name: "wrong username", path: "/", auth: "wrong user", status: 401},
-		{name: "wrong password", path: "/", auth: "wrong password", status: 401},
-		{name: "malformed credentials", path: "/", auth: "malformed", status: 401},
-		{name: "duplicate credentials", path: "/", auth: "duplicate", status: 401},
+		{name: "Basic credentials ignored", path: "/api/v1/health", auth: "basic", status: 401, body: `"authentication_required"`},
+		{name: "no anonymous OPTIONS", method: "OPTIONS", path: "/api/v1/catalog", status: 401, body: `"authentication_required"`},
+		{name: "unrecognized API requires auth", path: "/api/v1/unknown", status: 401, body: `"authentication_required"`},
 		{name: "index", path: "/", auth: "valid", status: 200, body: "synthetic index"},
 		{name: "asset", path: "/assets/app.js", auth: "valid", status: 200, body: "synthetic bundle"},
 		{name: "same-origin report", path: reportPath, origin: publicOrigin, auth: "valid", status: 400, body: `"invalid_query"`},
@@ -199,28 +199,24 @@ func TestHostedConsoleRoutes(t *testing.T) {
 				req.Header.Set("Forwarded", "host="+publicHost+";proto=https")
 			}
 			switch tc.auth {
-			case "valid", "duplicate":
+			case "valid":
+				req.AddCookie(signIn(t, handler, gate.authority, gate.origin))
+			case "basic":
 				req.SetBasicAuth(fixtureUser, fixturePassword)
-				if tc.auth == "duplicate" {
-					req.Header.Add("Authorization", req.Header.Get("Authorization"))
-				}
-			case "wrong user":
-				req.SetBasicAuth("other-user", fixturePassword)
-			case "wrong password":
-				req.SetBasicAuth(fixtureUser, "other-password")
-			case "malformed":
-				req.Header.Set("Authorization", "Basic not-base64")
 			}
 			res := &hostedRecorder{ResponseRecorder: httptest.NewRecorder()}
 			handler.ServeHTTP(res, req)
 			if res.Code != tc.status || !strings.Contains(res.Body.String(), tc.body) {
 				t.Fatalf("got status %d; want %d with expected response body", res.Code, tc.status)
 			}
-			if challenge := res.Header().Get("WWW-Authenticate"); (tc.status == 401) != strings.HasPrefix(challenge, `Basic realm="Rift Console"`) {
-				t.Fatal("unexpected Basic auth challenge behavior")
+			if res.Header().Get("WWW-Authenticate") != "" || res.Header().Get("Location") != "" {
+				t.Fatal("hosted response challenged or redirected the client")
 			}
-			if res.Header().Get("Cache-Control") != "no-store" {
-				t.Fatal("hosted response should not be stored")
+			if tc.status == 401 && strings.HasPrefix(tc.path, "/api/") && (res.Header().Get("Content-Type") != "application/json" || !strings.Contains(res.Body.String(), `"authentication_required"`)) {
+				t.Fatal("unauthorized API response was not JSON")
+			}
+			if res.Header().Get("Cache-Control") != "no-store" || res.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatal("hosted response was cacheable or omitted nosniff")
 			}
 		})
 	}

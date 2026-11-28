@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { apiJson } from "../src/api";
+import { apiJson, sessionLostEvent } from "../src/api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,6 +36,27 @@ test.each([
   await expect(apiJson("/api/example")).rejects.toMatchObject({
     name: "ApiError", kind, status, message: expect.not.stringContaining("internal details"),
   });
+});
+
+test("only a current 401 signals session loss, without retrying the API request", async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  vi.stubGlobal("fetch", fetch);
+  const lost = vi.fn();
+  window.addEventListener(sessionLostEvent, lost);
+  try {
+    const signal = AbortSignal.abort();
+    await expect(apiJson("/api/example", { signal })).rejects.toBe(signal.reason);
+    await expect(apiJson("/api/example")).rejects.toMatchObject({ status: 403 });
+    expect(lost).not.toHaveBeenCalled();
+    await expect(apiJson("/api/example", { method: "PUT", json: {} })).rejects.toMatchObject({ status: 401 });
+    expect(lost).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    window.removeEventListener(sessionLostEvent, lost);
+  }
 });
 
 test("distinguishes a network failure from cancellation", async () => {
