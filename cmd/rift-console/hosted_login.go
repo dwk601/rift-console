@@ -62,6 +62,11 @@ func (c *hostedConfig) serveGate(w http.ResponseWriter, r *http.Request, next ht
 		judgeJSON(w, http.StatusOK, map[string]any{"hosted": true, "csrf": c.auth.csrf(sessionPurpose, session)})
 		return
 	}
+	// The session lookup can block past the cutoff; never dispatch to the backend after it.
+	if !time.Now().Before(c.cutoff) {
+		denyExpired(w)
+		return
+	}
 	next.ServeHTTP(w, r)
 }
 
