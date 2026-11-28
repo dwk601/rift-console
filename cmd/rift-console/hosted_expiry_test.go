@@ -108,6 +108,77 @@ func TestHostedExpiryDiscardsInFlightResponse(t *testing.T) {
 	})
 }
 
+func TestHostedBackendNotInvokedPastCutoff(t *testing.T) {
+	gate := authFixture(t)
+	synctest.Test(t, func(t *testing.T) {
+		gate.cutoff = time.Now().Add(time.Hour)
+		invoked := 0
+		handler := gate.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			invoked++
+			_, _ = io.WriteString(w, "synthetic payload")
+		}))
+		session := signIn(t, handler, publicHost, publicOrigin)
+		get := func(cookies ...*http.Cookie) *hostedRecorder {
+			req := httptest.NewRequest(http.MethodGet, publicOrigin+"/api/synthetic", nil)
+			for _, cookie := range cookies {
+				req.AddCookie(cookie)
+			}
+			res := &hostedRecorder{httptest.NewRecorder()}
+			handler.ServeHTTP(res, req)
+			return res
+		}
+		expect := func(res *hostedRecorder, status, runs int) {
+			t.Helper()
+			if res.Code != status || invoked != runs {
+				t.Fatalf("status %d with %d backend runs; want %d with %d", res.Code, invoked, status, runs)
+			}
+		}
+		expect(get(), http.StatusUnauthorized, 0)
+		expect(get(session), http.StatusOK, 1)
+		time.Sleep(time.Hour - time.Nanosecond)
+		expect(get(session), http.StatusOK, 2)
+		time.Sleep(time.Nanosecond)
+		expect(get(session), http.StatusGone, 2)
+		expect(get(), http.StatusGone, 2)
+	})
+}
+
+// The request is admitted before the cutoff, then stalls in the session store past it. The real clock
+// is used because synctest does not treat a goroutine blocked on sync.Mutex as durably blocked.
+func TestHostedBackendNotInvokedAfterCutoffInsideGate(t *testing.T) {
+	gate := authFixture(t)
+	var runs []time.Time
+	handler := gate.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		runs = append(runs, time.Now())
+		_, _ = io.WriteString(w, "synthetic payload")
+	}))
+	gate.cutoff = time.Now().Add(time.Hour)
+	session := signIn(t, handler, publicHost, publicOrigin)
+
+	cutoff := time.Now().Add(time.Second)
+	gate.cutoff = cutoff
+	gate.auth.sessionsMu.Lock()
+	done := make(chan *hostedRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodGet, publicOrigin+"/api/synthetic", nil)
+		req.AddCookie(session)
+		res := &hostedRecorder{httptest.NewRecorder()}
+		handler.ServeHTTP(res, req)
+		done <- res
+	}()
+	time.Sleep(2 * time.Second)
+	gate.auth.sessionsMu.Unlock()
+	res := <-done
+	for _, at := range runs {
+		if !at.Before(cutoff) {
+			t.Fatalf("backend ran at %v; want before the cutoff %v", at, cutoff)
+		}
+	}
+	if res.Code != http.StatusGone {
+		t.Fatalf("stalled request returned %d; want 410", res.Code)
+	}
+}
+
 func TestHostedExpiryStopsSlowTransport(t *testing.T) {
 	t.Setenv("C9_BASIC_AUTH_USER", fixtureUser)
 	t.Setenv("C9_BASIC_AUTH_PASSWORD", fixturePassword)

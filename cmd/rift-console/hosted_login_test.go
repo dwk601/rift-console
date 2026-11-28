@@ -240,16 +240,16 @@ func TestHostedLoginRateLimitAndGenericErrors(t *testing.T) {
 		if wrongUser.Body.String() != wrongPassword.Body.String() || strings.Contains(wrongUser.Body.String(), fixtureUser) || strings.Contains(wrongUser.Body.String(), fixturePassword) {
 			t.Fatal("credential failures were not generic")
 		}
-		for i := 2; i < loginPeerBudget; i++ {
+		for i := 2; i < 10; i++ {
 			assertAuthError(t, attempt(i, fixtureUser, "wrong"), 401, "invalid_credentials")
 		}
-		blocked := attempt(loginPeerBudget, fixtureUser, fixturePassword)
+		blocked := attempt(10, fixtureUser, fixturePassword)
 		assertAuthError(t, blocked, 429, "rate_limited")
 		if blocked.Header().Get("Retry-After") != "60" {
 			t.Fatal("rate limit missing a usable Retry-After")
 		}
-		time.Sleep(loginWindow)
-		if res := attempt(loginPeerBudget+1, fixtureUser, fixturePassword); res.Code != 200 {
+		time.Sleep(time.Minute)
+		if res := attempt(11, fixtureUser, fixturePassword); res.Code != 200 {
 			t.Fatalf("rate limit did not reset: %d", res.Code)
 		}
 	})
@@ -258,13 +258,13 @@ func TestHostedLoginRateLimitAndGenericErrors(t *testing.T) {
 func TestHostedLimiterCapsTotalAndTrackedPeers(t *testing.T) {
 	var l loginLimiter
 	now := time.Now()
-	for i := range loginTotalBudget * 2 {
+	for i := range 120 {
 		retry := l.take(now, fmt.Sprintf("[2001:db8::%x]:8080", i+1))
-		if (retry > 0) != (i >= loginTotalBudget) {
+		if (retry > 0) != (i >= 60) {
 			t.Fatal("global limiter did not cap distributed attempts")
 		}
 	}
-	if len(l.peers) != loginTotalBudget || l.take(now.Add(loginWindow), "192.0.2.10:8080") != 0 || len(l.peers) != 1 {
+	if len(l.peers) != 60 || l.take(now.Add(time.Minute), "192.0.2.10:8080") != 0 || len(l.peers) != 1 {
 		t.Fatal("limiter did not cap and reset stored peer state")
 	}
 }
@@ -276,7 +276,7 @@ func TestHostedSessionLogoutTamperingAndRestart(t *testing.T) {
 	second := signIn(t, handler, publicHost, publicOrigin)
 	seed, _ := loginForm(t, handler, publicHost)
 	csrf := sessionCSRF(t, handler, first)
-	if first.Value == second.Value || csrf == sessionCSRF(t, handler, second) || first.Expires.After(time.Now().Add(sessionTTL)) || first.MaxAge > int(sessionTTL/time.Second) {
+	if first.Value == second.Value || csrf == sessionCSRF(t, handler, second) || first.Expires.After(time.Now().Add(12*time.Hour)) || first.MaxAge != 43200 {
 		t.Fatal("sessions are not unique, independently CSRF bound, and time limited")
 	}
 	decoded, _ := base64.RawURLEncoding.DecodeString(first.Value)
@@ -317,13 +317,13 @@ func TestHostedSessionLogoutTamperingAndRestart(t *testing.T) {
 func TestHostedSessionStoreIsBoundedAndReclaimsExpiredEntries(t *testing.T) {
 	auth := newHostedAuth()
 	now := time.Now()
-	for range maxSessions {
+	for range 4096 {
 		if !auth.addSession(newAuthToken(now.Add(time.Minute)), now) {
 			t.Fatal("session store filled before its bound")
 		}
 	}
 	newSession := newAuthToken(now.Add(2 * time.Minute))
-	if auth.addSession(newSession, now) || len(auth.sessions) != maxSessions {
+	if auth.addSession(newSession, now) || len(auth.sessions) != 4096 {
 		t.Fatal("session store grew beyond its bound")
 	}
 	if !auth.addSession(newSession, now.Add(time.Minute)) || len(auth.sessions) != 1 {
@@ -338,16 +338,16 @@ func TestHostedCookieExpiration(t *testing.T) {
 		handler := newHandler(nil, nil, nil, gate)
 		started := time.Now()
 		session := signIn(t, handler, publicHost, publicOrigin)
-		if !session.Expires.Equal(started.Add(sessionTTL)) {
+		if !session.Expires.Equal(started.Add(12*time.Hour)) || session.MaxAge != 43200 {
 			t.Fatal("session lifetime is not twelve hours")
 		}
 		seed, form := loginForm(t, handler, publicHost)
-		if !seed.Expires.Equal(started.Add(loginTTL)) {
+		if !seed.Expires.Equal(started.Add(15*time.Minute)) || seed.MaxAge != 900 {
 			t.Fatal("login CSRF lifetime is not fifteen minutes")
 		}
-		time.Sleep(loginTTL)
+		time.Sleep(15 * time.Minute)
 		assertAuthError(t, hostedCall(handler, authPost(publicHost, publicOrigin, "/auth/login", form.Encode(), seed)), 403, "invalid_csrf")
-		time.Sleep(sessionTTL - loginTTL - time.Nanosecond)
+		time.Sleep(12*time.Hour - 15*time.Minute - time.Nanosecond)
 		_ = sessionCSRF(t, handler, session)
 		time.Sleep(time.Nanosecond)
 		assertAuthError(t, apiSession(handler, session), 401, "authentication_required")
