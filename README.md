@@ -7,7 +7,7 @@ which the Go API and Solid web UI use for scouting reports and draft planning.
 
 ## Built with
 
-Python (uv, DuckDB), Go, PostgreSQL and SolidJS. Part of the code was written in a JetBrains IDE.
+Python (uv, DuckDB), Go, PostgreSQL and SolidJS. Part of the code was written in PyCharm, with brief use of the Junie AI coding agent.
 
 ## Screens
 
