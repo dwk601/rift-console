@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
-import hmac
 import os
 import re
 import secrets
@@ -21,15 +19,6 @@ _SECRET_FILE = f"{hosted.PGDATA}/c9-private-etl.password"
 _PASSWORD = re.compile(r"[0-9a-f]{64}")
 _FIELDS = ("version", "profile", "resource", "destination", "container_name", "network_name",
            "volume_name", "mount_path", "c9_data_dir", "stl_data_dir")
-
-
-def _scram(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    salted = hashlib.pbkdf2_hmac("sha256", password.encode("ascii"), salt, 4096)
-    stored = hashlib.sha256(hmac.digest(salted, b"Client Key", "sha256")).digest()
-    server = hmac.digest(salted, b"Server Key", "sha256")
-    salt64, stored64, server64 = (base64.b64encode(value).decode("ascii") for value in (salt, stored, server))
-    return f"SCRAM-SHA-256$4096:{salt64}${stored64}:{server64}"
 
 
 def _write_password(target: hosted.DockerTarget, password: str) -> None:
@@ -60,7 +49,8 @@ def _bootstrap(target: hosted.VerifiedTarget) -> None:
         f"\\set {name}_b64 {base64.b64encode(value.encode()).decode('ascii')}\n" for name, value in values.items()
     )
     decoded = ", ".join(f"convert_from(decode(:'{name}_b64', 'base64'), 'UTF8') AS {name}" for name in values)
-    sql = (f"\\set loader_verifier {_scram(password)}\n{variables}SELECT {decoded} \\gset\n"
+    verifier = hosted.scram_verifier(password, secrets.token_bytes(16))
+    sql = (f"\\set loader_verifier {verifier}\n{variables}SELECT {decoded} \\gset\n"
            + hosted.script("hosted.sql"))
     state = hosted.admin_sql(target.docker, sql)
     if state == "created":

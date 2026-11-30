@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -34,11 +33,7 @@ def _verifier(target: hosted.DockerTarget, password: str) -> str:
     if salt64 and not _SALT.fullmatch(salt64):
         raise hosted.HostedTargetError("Invalid runtime SCRAM salt.")
     salt = base64.b64decode(salt64) if salt64 else secrets.token_bytes(16)
-    salted = hashlib.pbkdf2_hmac("sha256", password.encode("ascii"), salt, 4096)
-    stored = hashlib.sha256(hmac.digest(salted, b"Client Key", "sha256")).digest()
-    server = hmac.digest(salted, b"Server Key", "sha256")
-    salt64, stored64, server64 = (base64.b64encode(part).decode("ascii") for part in (salt, stored, server))
-    return f"SCRAM-SHA-256$4096:{salt64}${stored64}:{server64}"
+    return hosted.scram_verifier(password, salt)
 
 
 def _migration_sql() -> str:

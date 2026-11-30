@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -177,6 +180,14 @@ def admin_sql(target: DockerTarget, sql: str) -> str:
         "psql", "-XqAt", "--no-password", "--set=ON_ERROR_STOP=1", "--host=/var/run/postgresql",
         f"--port={PORT}", "--username=postgres", f"--dbname={DATABASE}", input=script("hosted-server.sql") + sql,
     ).strip()
+
+
+def scram_verifier(password: str, salt: bytes) -> str:
+    salted = hashlib.pbkdf2_hmac("sha256", password.encode("ascii"), salt, 4096)
+    stored = hashlib.sha256(hmac.digest(salted, b"Client Key", "sha256")).digest()
+    server = hmac.digest(salted, b"Server Key", "sha256")
+    salt64, stored64, server64 = (base64.b64encode(value).decode("ascii") for value in (salt, stored, server))
+    return f"SCRAM-SHA-256$4096:{salt64}${stored64}:{server64}"
 
 
 def script(name: str) -> str:

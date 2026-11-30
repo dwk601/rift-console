@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -150,34 +151,52 @@ func TestHostedStartupKeysAreIndependent(t *testing.T) {
 	_ = signIn(t, secondHandler, publicHost, publicOrigin)
 }
 
-func TestHostedLoginRetryAfterRoundsPartialSecondsUp(t *testing.T) {
+func TestHostedLoginRateLimitAndGenericErrors(t *testing.T) {
 	gate := authFixture(t)
 	synctest.Test(t, func(t *testing.T) {
 		gate.cutoff = time.Now().Add(24 * time.Hour)
 		handler := newHandler(nil, nil, nil, gate)
 		seed, form := loginForm(t, handler, publicHost)
-		attempt := func(remote, password string) *httptest.ResponseRecorder {
-			t.Helper()
+		attempt := func(remote, forwarded, username, password string) *httptest.ResponseRecorder {
+			form.Set("username", username)
 			form.Set("password", password)
 			req := authPost(publicHost, publicOrigin, "/auth/login", form.Encode(), seed)
 			req.RemoteAddr = remote
+			if forwarded != "" {
+				req.Header.Set("X-Forwarded-For", forwarded)
+			}
 			return hostedCall(handler, req)
 		}
-		// Ten wrong-password attempts from one IPv4 peer open a one-minute window at t0.
-		for i := range 10 {
-			assertAuthError(t, attempt(fmt.Sprintf("192.0.2.10:%d", 1000+i), "wrong"), http.StatusUnauthorized, "invalid_credentials")
+		// Changing ports and forwarding headers cannot give the same transport peer a new budget.
+		forwardedAttempt := func(i int, username, password string) *httptest.ResponseRecorder {
+			return attempt(fmt.Sprintf("192.0.2.10:%d", 1000+i), fmt.Sprintf("198.51.100.%d", i+1), username, password)
 		}
-		// The same peer spelled as an IPv4-mapped IPv6 address is blocked; Retry-After rounds the remainder up.
-		blocked := func(wantRetry string) {
+		wrongUser := forwardedAttempt(0, "wrong-user", fixturePassword)
+		wrongPassword := forwardedAttempt(1, fixtureUser, "wrong-password")
+		assertAuthError(t, wrongUser, http.StatusUnauthorized, "invalid_credentials")
+		assertAuthError(t, wrongPassword, http.StatusUnauthorized, "invalid_credentials")
+		if wrongUser.Body.String() != wrongPassword.Body.String() || strings.Contains(wrongUser.Body.String(), fixtureUser) || strings.Contains(wrongUser.Body.String(), fixturePassword) {
+			t.Fatal("credential failures were not generic")
+		}
+		for i := 2; i < 9; i++ {
+			assertAuthError(t, forwardedAttempt(i, fixtureUser, "wrong"), http.StatusUnauthorized, "invalid_credentials")
+		}
+		assertAuthError(t, attempt("192.0.2.10:1009", "", fixtureUser, "wrong"), http.StatusUnauthorized, "invalid_credentials")
+		assertBlocked := func(res *httptest.ResponseRecorder, wantRetry string) {
 			t.Helper()
-			res := attempt("[::ffff:192.0.2.10]:2000", fixturePassword)
 			assertAuthError(t, res, http.StatusTooManyRequests, "rate_limited")
 			if got := res.Header().Get("Retry-After"); got != wantRetry {
 				t.Fatalf("Retry-After = %q; want %q", got, wantRetry)
 			}
 		}
+		assertBlocked(forwardedAttempt(10, fixtureUser, fixturePassword), "60")
+		// An IPv4-mapped IPv6 address shares the budget; Retry-After rounds the remainder up.
+		blocked := func(wantRetry string) {
+			t.Helper()
+			assertBlocked(attempt("[::ffff:192.0.2.10]:2000", "", fixtureUser, fixturePassword), wantRetry)
+		}
 		blocked("60")
-		assertAuthError(t, attempt("192.0.2.11:3000", "wrong"), http.StatusUnauthorized, "invalid_credentials")
+		assertAuthError(t, attempt("192.0.2.11:3000", "", fixtureUser, "wrong"), http.StatusUnauthorized, "invalid_credentials")
 		time.Sleep(750 * time.Millisecond)
 		blocked("60")
 		time.Sleep(57750 * time.Millisecond)
@@ -187,7 +206,7 @@ func TestHostedLoginRetryAfterRoundsPartialSecondsUp(t *testing.T) {
 		time.Sleep(749999999 * time.Nanosecond)
 		blocked("1")
 		time.Sleep(time.Nanosecond)
-		if res := attempt("192.0.2.10:4000", fixturePassword); res.Code != http.StatusOK {
+		if res := forwardedAttempt(11, fixtureUser, fixturePassword); res.Code != http.StatusOK {
 			t.Fatalf("window did not reset at one minute: %d", res.Code)
 		}
 	})

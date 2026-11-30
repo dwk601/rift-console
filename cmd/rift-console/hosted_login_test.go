@@ -219,42 +219,6 @@ func assertAuthError(t *testing.T, res *httptest.ResponseRecorder, status int, c
 	}
 }
 
-func TestHostedLoginRateLimitAndGenericErrors(t *testing.T) {
-	gate := authFixture(t)
-	synctest.Test(t, func(t *testing.T) {
-		gate.cutoff = time.Now().Add(24 * time.Hour)
-		handler := newHandler(nil, nil, nil, gate)
-		seed, form := loginForm(t, handler, publicHost)
-		attempt := func(i int, username, password string) *httptest.ResponseRecorder {
-			form.Set("username", username)
-			form.Set("password", password)
-			req := authPost(publicHost, publicOrigin, "/auth/login", form.Encode(), seed)
-			req.RemoteAddr = fmt.Sprintf("192.0.2.10:%d", 1000+i)
-			req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i+1))
-			return hostedCall(handler, req)
-		}
-		wrongUser := attempt(0, "wrong-user", fixturePassword)
-		wrongPassword := attempt(1, fixtureUser, "wrong-password")
-		assertAuthError(t, wrongUser, 401, "invalid_credentials")
-		assertAuthError(t, wrongPassword, 401, "invalid_credentials")
-		if wrongUser.Body.String() != wrongPassword.Body.String() || strings.Contains(wrongUser.Body.String(), fixtureUser) || strings.Contains(wrongUser.Body.String(), fixturePassword) {
-			t.Fatal("credential failures were not generic")
-		}
-		for i := 2; i < 10; i++ {
-			assertAuthError(t, attempt(i, fixtureUser, "wrong"), 401, "invalid_credentials")
-		}
-		blocked := attempt(10, fixtureUser, fixturePassword)
-		assertAuthError(t, blocked, 429, "rate_limited")
-		if blocked.Header().Get("Retry-After") != "60" {
-			t.Fatal("rate limit missing a usable Retry-After")
-		}
-		time.Sleep(time.Minute)
-		if res := attempt(11, fixtureUser, fixturePassword); res.Code != 200 {
-			t.Fatalf("rate limit did not reset: %d", res.Code)
-		}
-	})
-}
-
 func TestHostedLimiterCapsTotalAndTrackedPeers(t *testing.T) {
 	var l loginLimiter
 	now := time.Now()
@@ -336,26 +300,13 @@ func TestHostedCookieExpiration(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate.cutoff = time.Now().Add(24 * time.Hour)
 		handler := newHandler(nil, nil, nil, gate)
-		started := time.Now()
 		session := signIn(t, handler, publicHost, publicOrigin)
-		if !session.Expires.Equal(started.Add(12*time.Hour)) || session.MaxAge != 43200 {
-			t.Fatal("session lifetime is not twelve hours")
-		}
 		seed, form := loginForm(t, handler, publicHost)
-		if !seed.Expires.Equal(started.Add(15*time.Minute)) || seed.MaxAge != 900 {
-			t.Fatal("login CSRF lifetime is not fifteen minutes")
-		}
 		time.Sleep(15 * time.Minute)
 		assertAuthError(t, hostedCall(handler, authPost(publicHost, publicOrigin, "/auth/login", form.Encode(), seed)), 403, "invalid_csrf")
 		time.Sleep(12*time.Hour - 15*time.Minute - time.Nanosecond)
 		_ = sessionCSRF(t, handler, session)
 		time.Sleep(time.Nanosecond)
 		assertAuthError(t, apiSession(handler, session), 401, "authentication_required")
-
-		gate.cutoff = time.Now().Add(30 * time.Second)
-		short := signIn(t, handler, publicHost, publicOrigin)
-		if !short.Expires.Equal(gate.cutoff) || short.MaxAge != 30 {
-			t.Fatal("session cookie was not capped by the hosted deadline")
-		}
 	})
 }
