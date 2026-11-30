@@ -10,9 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import os
 import time
-import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +18,7 @@ from pathlib import Path
 import httpx
 
 from c9data.http import user_agent
+from c9data.paths import atomic_output, sha256_file
 
 YEARS = (2025, 2026)
 # Drive file ids of the yearly files in the public Oracle's Elixir folder.
@@ -50,26 +49,14 @@ class RawFile:
     fetched_at: str
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def read_record(raw_dir: Path) -> dict[str, dict]:
     f = raw_dir / RECORD_NAME
     return json.loads(f.read_text()) if f.is_file() else {}
 
 
 def _write_record(raw_dir: Path, record: Mapping[str, dict]) -> None:
-    tmp = raw_dir / f".{RECORD_NAME}.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(raw_dir / RECORD_NAME) as tmp:
         tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, raw_dir / RECORD_NAME)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def _fetch(
@@ -135,12 +122,8 @@ def ensure_raw(
                     )
                 if downloaded:
                     sleep(min_interval)
-                tmp = raw_dir / f".{path.name}.{uuid.uuid4().hex}.tmp"
-                try:
+                with atomic_output(path) as tmp:
                     sha, size, lm = _fetch(client, FILE_IDS[year], tmp, 3, sleep)
-                    os.replace(tmp, path)
-                finally:
-                    tmp.unlink(missing_ok=True)
                 downloaded = True
                 rec = {
                     "file_id": FILE_IDS[year],
@@ -166,6 +149,6 @@ def verify_raw(files: list[RawFile]) -> list[str]:
     for f in files:
         if f.path.stat().st_size != f.size:
             out.append(f"{f.path.name}: size differs from record")
-        elif _sha256(f.path) != f.sha256:
+        elif sha256_file(f.path) != f.sha256:
             out.append(f"{f.path.name}: sha256 differs from record")
     return out

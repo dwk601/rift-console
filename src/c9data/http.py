@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import time
-import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from c9data.paths import atomic_output
 
 USER_AGENT = "c9-stl-hackathon-dataset/0.1 (local research pipeline)"
 
@@ -150,9 +150,9 @@ class ThrottledClient:
                 validate(body)
             if path is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-                tmp.write_bytes(body)
-                os.replace(tmp, path)
+                # Preserve the cache's existing temp-file behavior on write or replace failure.
+                with atomic_output(path, cleanup=False) as tmp:
+                    tmp.write_bytes(body)
             return body
         raise AssertionError("unreachable")
 

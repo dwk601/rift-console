@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import os
-import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from c9data import privacy
+from c9data.paths import atomic_output
 
 DTYPES: dict[str, pa.DataType] = {
     "string": pa.string(),
@@ -127,10 +126,6 @@ def write_table(spec: TableSpec, rows: Iterable[Mapping[str, Any]] | pa.Table, o
         raise TableError(f"{spec.name}: {e}") from e
     out_dir.mkdir(parents=True, exist_ok=True)
     final = out_dir / f"{spec.name}.parquet"
-    tmp = out_dir / f".{spec.name}.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(final, temp_base=(out_dir, spec.name)) as tmp:
         pq.write_table(table, tmp, compression="zstd")
-        os.replace(tmp, final)
-    finally:
-        tmp.unlink(missing_ok=True)
     return final

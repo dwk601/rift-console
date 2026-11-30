@@ -7,9 +7,7 @@ import argparse
 import csv
 import io
 import json
-import os
 import sys
-import uuid
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -24,16 +22,6 @@ SOURCES = {
     "leaguepedia": ("lp_tournaments", "lp_matches", "lp_games", "lp_game_players", "lp_draft_actions"),
     "gptilt": ("gptilt_tournaments", "gptilt_matches", "gptilt_games"),
 }
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def sample_csv(spec: TableSpec, processed: Path, source: str, n: int = N_ROWS) -> str:
@@ -81,7 +69,9 @@ def main(argv: list[str] | None = None) -> int:
         files["ATTRIBUTION.md"] = attribution(p)
         out.mkdir(parents=True, exist_ok=True)
         for name, text in files.items():
-            _atomic_write(out / name, text)
+            with paths.atomic_output(out / name) as tmp:
+                with tmp.open("w", encoding="utf-8", newline="") as fh:
+                    fh.write(text)
     except (paths.PathsError, OSError, KeyError, ValueError, TypeError) as e:
         print(f"FAIL samples: {e}", file=sys.stderr)
         return 1

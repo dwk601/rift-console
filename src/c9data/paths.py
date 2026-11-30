@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
-from collections.abc import Mapping
+import uuid
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +19,40 @@ IGNORE_PROBES = ("raw/x", "cache/x", "processed/x", "exports/x", "c9.duckdb")
 
 class PathsError(RuntimeError):
     pass
+
+
+@contextmanager
+def atomic_output(
+    path: Path,
+    *,
+    temp_base: tuple[Path, str] | None = None,
+    cleanup_suffixes: tuple[str, ...] = (),
+    cleanup: bool = True,
+) -> Iterator[Path]:
+    """Publish after the writer exits. The caller creates the parent and closes the writer."""
+    parent, stem = temp_base if temp_base is not None else (path.parent, path.name)
+    tmp = parent / f".{stem}.{uuid.uuid4().hex}.tmp"
+    try:
+        yield tmp
+        os.replace(tmp, path)
+    finally:
+        if cleanup:
+            tmp.unlink(missing_ok=True)
+            for suffix in cleanup_suffixes:
+                tmp.with_name(tmp.name + suffix).unlink(missing_ok=True)
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    with atomic_output(path) as tmp:
+        tmp.write_bytes(data)
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def dotenv_values(repo_root: Path) -> dict[str, str]:

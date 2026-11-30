@@ -5,9 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import os
 import re
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,7 +13,8 @@ from typing import Any
 import pyarrow.parquet as pq
 
 from c9data import http
-from c9data.paths import Paths
+from c9data.paths import Paths, sha256_file
+from c9data.paths import atomic_write_bytes as atomic_write
 from c9data.sources.gptilt.normalize import normalize
 from c9data.sources.gptilt.tables import BY_NAME, DEFAULT_REVISION, HF_REPO, RAW_FILES
 from c9data.tables import write_table
@@ -32,23 +31,6 @@ class FetchError(RuntimeError):
 
 def resolve_url(revision: str, kind: str) -> str:
     return f"https://huggingface.co/datasets/{HF_REPO}/resolve/{revision}/{RAW_FILES[kind]}"
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def atomic_write(path: Path, data: bytes) -> None:
-    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def raw_is_current(raw_dir: Path, revision: str) -> dict[str, Any] | None:

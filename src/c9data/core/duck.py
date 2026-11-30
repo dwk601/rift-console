@@ -6,13 +6,13 @@ changes) and the file is regenerated from scratch on every build (temp file, the
 
 from __future__ import annotations
 
-import os
 import re
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
+
+from c9data.paths import atomic_output
 
 DB_NAME = "c9.duckdb"
 GRID_RE = re.compile(r"(^|_)grid(_|$)", re.IGNORECASE)
@@ -61,8 +61,7 @@ def build_duckdb(
         raise RuntimeError("two parquet files share a table name")
     c9_dir.mkdir(parents=True, exist_ok=True)
     final = c9_dir / DB_NAME
-    tmp = c9_dir / f".{DB_NAME}.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(final, cleanup_suffixes=(".wal",)) as tmp:
         with duckdb.connect(str(tmp)) as con:
             for f in files:
                 con.execute(f"create view {f.stem} as select * from read_parquet({_q(f)})")
@@ -72,9 +71,5 @@ def build_duckdb(
             if with_grid and {"grid_games", "core_games"} <= has:
                 con.execute(GRID_CLEAN_SQL)
             counts = {t: n for t, n in con.execute("select table_name, row_count from v_row_counts").fetchall()}
-        os.replace(tmp, final)
-    finally:
-        tmp.unlink(missing_ok=True)
-        Path(str(tmp) + ".wal").unlink(missing_ok=True)
     out(f"{final}: {len(counts)} views over parquet" + (", v_grid_games_clean" if with_grid and "grid_games" in has else ""))
     return counts

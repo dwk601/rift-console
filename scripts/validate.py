@@ -10,10 +10,8 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import os
 import re
 import sys
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -62,12 +60,8 @@ def write_manifest(path: Path, reports: list[SourceReport], now: dt.datetime) ->
         "generated_at": now.astimezone(dt.UTC).isoformat(timespec="seconds"),
         "sources": {r.source: r.to_manifest() for r in reports},
     }
-    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-    try:
+    with paths.atomic_output(path) as tmp:
         tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def main(

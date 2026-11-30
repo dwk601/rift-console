@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-import os
 import time
-import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from c9data.paths import atomic_output
 from c9data.sources.grid import tables as T
 from c9data.sources.grid.clone import lck_series
 from c9data.sources.grid.feed import FeedError, iter_lines, parse_feed
@@ -71,10 +70,6 @@ def normalize(stl_dir: Path, out_dir: Path, log: Callable[[str], None] = print) 
 def write_source_json(out_dir: Path, doc: dict[str, Any]) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     final = out_dir / "_source.json"
-    tmp = out_dir / f"._source.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(final, temp_base=(out_dir, "_source")) as tmp:
         tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, final)
-    finally:
-        tmp.unlink(missing_ok=True)
     return final

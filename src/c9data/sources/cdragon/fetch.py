@@ -9,10 +9,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
-import os
-import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -28,12 +25,7 @@ from c9data.tables import write_table
 
 def _atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    paths.atomic_write_bytes(path, data)
 
 
 def parse_patch_args(values: Sequence[str] | None) -> list[str]:
@@ -112,7 +104,7 @@ def build(raw_root: Path, out_dir: Path, targets: list[tuple[str, str]]) -> tupl
 
 def file_hashes(raw_root: Path, targets: list[tuple[str, str]]) -> dict[str, dict[str, str]]:
     return {
-        d: {s: hashlib.sha256((raw_root / d / f"{s}.json").read_bytes()).hexdigest() for s in common.ALL_FILES}
+        d: {s: paths.sha256_file(raw_root / d / f"{s}.json") for s in common.ALL_FILES}
         for _, d in targets
     }
 

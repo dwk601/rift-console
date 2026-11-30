@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import shutil
 import time
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +14,7 @@ from typing import Any
 import httpx
 
 from c9data import http
-from c9data.paths import Paths, setting
+from c9data.paths import Paths, atomic_output, setting
 from c9data.sources.leaguepedia import cargo
 from c9data.sources.leaguepedia import fields as F
 from c9data.sources.leaguepedia import tables as T
@@ -88,12 +86,8 @@ def cache_fetched_at(cache_dir: Path) -> str | None:
 
 def write_source_json(out_dir: Path, doc: dict[str, Any]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    tmp = out_dir / f".{SOURCE_JSON}.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(out_dir / SOURCE_JSON) as tmp:
         tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, out_dir / SOURCE_JSON)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def run(

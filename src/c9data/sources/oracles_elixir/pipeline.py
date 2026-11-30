@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from c9data.paths import Paths
+from c9data.paths import Paths, atomic_output
 from c9data.sources.oracles_elixir import download, normalize
 from c9data.sources.oracles_elixir.tables import specs
 from c9data.tables import write_table
@@ -30,12 +28,8 @@ class Result:
 
 def write_source_record(out_dir: Path, doc: dict[str, Any]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    tmp = out_dir / f".{SOURCE_RECORD}.{uuid.uuid4().hex}.tmp"
-    try:
+    with atomic_output(out_dir / SOURCE_RECORD) as tmp:
         tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, out_dir / SOURCE_RECORD)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def run(
