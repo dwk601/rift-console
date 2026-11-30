@@ -7,10 +7,10 @@ from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import duckdb
-import pyarrow.parquet as pq
+if TYPE_CHECKING:
+    import duckdb
 
 
 @dataclass
@@ -55,11 +55,15 @@ def parquet_inventory(directory: Path, names: Iterable[str]) -> tuple[dict[str, 
 
 
 def parquet_rows(path: Path) -> list[dict[str, Any]]:
+    import pyarrow.parquet as pq
+
     return pq.read_table(path).to_pylist()
 
 
 @contextmanager
 def parquet_views(files: dict[str, Path]) -> Iterator[duckdb.DuckDBPyConnection]:
+    import duckdb
+
     with closing(duckdb.connect()) as con:
         for name, path in files.items():
             con.execute(f"create view {name} as select * from read_parquet('{path.as_posix()}')")
