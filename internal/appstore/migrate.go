@@ -1,16 +1,12 @@
 package appstore
 
 import (
-	"context"
 	"crypto/sha256"
 	"embed"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 //go:embed migrations/*.sql
@@ -67,27 +63,4 @@ BEGIN
 END
 $app_apply$;
 `, ledger.String(), pending.String()), nil
-}
-
-// Migrate applies only new migrations in the pre-provisioned app schema as its owner.
-func (s *Store) Migrate(ctx context.Context) error {
-	sql, err := MigrationSQL()
-	if err != nil {
-		return err
-	}
-	_, err = transact(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) (struct{}, error) {
-		_, err := tx.Exec(ctx, sql)
-		if err == nil {
-			return struct{}{}, nil
-		}
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "P9001" {
-			return struct{}{}, ErrMigrationHistory
-		}
-		if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "champion_tiers_tier_exact_check" {
-			return struct{}{}, ErrTierData
-		}
-		return struct{}{}, dbError(ctx, "apply migrations", err)
-	})
-	return err
 }

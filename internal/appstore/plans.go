@@ -52,26 +52,10 @@ func insertPlan(ctx context.Context, tx pgx.Tx, seriesID SeriesID) (CoachPlan, e
 	return plan, nil
 }
 
-const selectPlans = `SELECT p.id, p.series_id, c.side, c.action, c.champion_id
-	FROM app.coach_plans p LEFT JOIN app.coach_plan_choices c ON c.plan_id = p.id `
-
 func (s *Store) ListPlans(ctx context.Context, seriesID SeriesID) ([]CoachPlan, error) {
-	return s.readPlans(ctx, selectPlans+`WHERE p.series_id = $1 ORDER BY p.id DESC, c.position`, seriesID)
-}
-
-func (s *Store) GetPlan(ctx context.Context, id PlanID) (CoachPlan, error) {
-	plans, err := s.readPlans(ctx, selectPlans+`WHERE p.id = $1 ORDER BY c.position`, id)
-	if err != nil {
-		return CoachPlan{}, err
-	}
-	if len(plans) == 0 {
-		return CoachPlan{}, ErrNotFound
-	}
-	return plans[0], nil
-}
-
-func (s *Store) readPlans(ctx context.Context, query string, key any) ([]CoachPlan, error) {
-	rows, err := s.db.Query(ctx, query, key)
+	rows, err := s.db.Query(ctx, `SELECT p.id, p.series_id, c.side, c.action, c.champion_id
+	FROM app.coach_plans p LEFT JOIN app.coach_plan_choices c ON c.plan_id = p.id
+	WHERE p.series_id = $1 ORDER BY p.id DESC, c.position`, seriesID)
 	if err != nil {
 		return nil, dbError(ctx, "read coach plans", err)
 	}

@@ -17,11 +17,6 @@ type Command struct {
 	Action draft.Action
 }
 
-type HistoryEntry struct {
-	Revision draft.Revision
-	Command  Command
-}
-
 // Apply validates the command against the given snapshot without persisting it.
 func (c Command) Apply(state draft.Series, expected draft.Revision) (draft.Series, error) {
 	switch c.Kind {

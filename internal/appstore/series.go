@@ -46,27 +46,16 @@ func (s *Store) ListSeries(ctx context.Context) ([]SeriesSummary, error) {
 }
 
 func (s *Store) GetSeries(ctx context.Context, id SeriesID) (SavedSeries, error) {
-	return readSeries(ctx, s, id, func(state draft.Series, _ []HistoryEntry) SavedSeries {
-		return SavedSeries{ID: id, State: state}
-	})
-}
-
-func (s *Store) History(ctx context.Context, id SeriesID) ([]HistoryEntry, error) {
-	return readSeries(ctx, s, id, func(_ draft.Series, history []HistoryEntry) []HistoryEntry { return history })
-}
-
-func readSeries[T any](ctx context.Context, s *Store, id SeriesID, result func(draft.Series, []HistoryEntry) T) (T, error) {
-	return transact(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (T, error) {
-		var zero T
+	return transact(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (SavedSeries, error) {
 		header, err := loadSummary(ctx, tx, id, false)
 		if err != nil {
-			return zero, err
+			return SavedSeries{}, err
 		}
-		state, history, err := replay(ctx, tx, header)
+		state, err := replay(ctx, tx, header)
 		if err != nil {
-			return zero, err
+			return SavedSeries{}, err
 		}
-		return result(state, history), nil
+		return SavedSeries{ID: id, State: state}, nil
 	})
 }
 
@@ -79,7 +68,7 @@ func (s *Store) ApplyCommand(ctx context.Context, id SeriesID, expected draft.Re
 		if expected != header.Revision {
 			return SavedSeries{}, draft.ErrStaleRevision
 		}
-		state, _, err := replay(ctx, tx, header)
+		state, err := replay(ctx, tx, header)
 		if err != nil {
 			return SavedSeries{}, err
 		}
@@ -112,36 +101,34 @@ func loadSummary(ctx context.Context, tx pgx.Tx, id SeriesID, lock bool) (Series
 	return out, nil
 }
 
-func replay(ctx context.Context, tx pgx.Tx, header SeriesSummary) (draft.Series, []HistoryEntry, error) {
+func replay(ctx context.Context, tx pgx.Tx, header SeriesSummary) (draft.Series, error) {
 	state, err := draft.NewSeries(header.Format, header.TeamA, header.TeamB)
 	if err != nil || !validTeam(header.TeamA) || !validTeam(header.TeamB) {
-		return draft.Series{}, nil, ErrHistory
+		return draft.Series{}, ErrHistory
 	}
 	rows, err := tx.Query(ctx, `SELECT revision, kind, team_key, side, action, champion_id
 		FROM app.series_commands WHERE series_id = $1 ORDER BY revision`, header.ID)
 	if err != nil {
-		return draft.Series{}, nil, dbError(ctx, "read draft history", err)
+		return draft.Series{}, dbError(ctx, "read draft history", err)
 	}
 	defer rows.Close()
-	history := make([]HistoryEntry, 0)
 	for rows.Next() {
-		var entry HistoryEntry
-		c := &entry.Command
-		if err := rows.Scan(&entry.Revision, &c.Kind, &c.Team, &c.Action.Side, &c.Action.Kind, &c.Action.ChampionID); err != nil {
-			return draft.Series{}, nil, dbError(ctx, "read draft command", err)
+		var revision draft.Revision
+		var c Command
+		if err := rows.Scan(&revision, &c.Kind, &c.Team, &c.Action.Side, &c.Action.Kind, &c.Action.ChampionID); err != nil {
+			return draft.Series{}, dbError(ctx, "read draft command", err)
 		}
 		next, err := c.Apply(state, state.Revision())
-		if err != nil || next.Revision() != entry.Revision {
-			return draft.Series{}, nil, ErrHistory
+		if err != nil || next.Revision() != revision {
+			return draft.Series{}, ErrHistory
 		}
 		state = next
-		history = append(history, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return draft.Series{}, nil, dbError(ctx, "read draft history", err)
+		return draft.Series{}, dbError(ctx, "read draft history", err)
 	}
 	if header.Revision != state.Revision() {
-		return draft.Series{}, nil, ErrHistory
+		return draft.Series{}, ErrHistory
 	}
-	return state, history, nil
+	return state, nil
 }

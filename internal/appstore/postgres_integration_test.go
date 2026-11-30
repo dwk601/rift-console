@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -151,6 +152,17 @@ func scratchPostgres(t *testing.T) (*pgxpool.Pool, string) {
 	}
 }
 
+func migrateApp(ctx context.Context, pool *pgxpool.Pool) error {
+	sql, err := appstore.MigrationSQL()
+	if err != nil {
+		return err
+	}
+	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql)
+		return err
+	})
+}
+
 func TestAppstorePostgreSQLExactTierUpgrade(t *testing.T) {
 	pool, _ := scratchPostgres(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -176,7 +188,8 @@ func TestAppstorePostgreSQLExactTierUpgrade(t *testing.T) {
 		t.Fatal("seed supported and legacy tier choices")
 	}
 	store := appstore.New(pool)
-	if err := store.Migrate(ctx); !errors.Is(err, appstore.ErrTierData) {
+	var pgErr *pgconn.PgError
+	if err := migrateApp(ctx, pool); !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "champion_tiers_tier_exact_check" {
 		t.Fatalf("migration did not fail closed on legacy tiers: %v", err)
 	}
 	var unchanged bool
@@ -192,7 +205,7 @@ func TestAppstorePostgreSQLExactTierUpgrade(t *testing.T) {
 		UPDATE app.champion_tiers SET tier = 'S' WHERE tier = 'D'`); err != nil {
 		t.Fatal("record explicit replacement choices in the test fixture")
 	}
-	if err := store.Migrate(ctx); err != nil {
+	if err := migrateApp(ctx, pool); err != nil {
 		t.Fatalf("upgrade after explicit tier choices: %v", err)
 	}
 	want := []appstore.ChampionTier{
@@ -212,7 +225,7 @@ func TestAppstorePostgreSQL(t *testing.T) {
 		t.Fatal("provision app schema in scratch database")
 	}
 	store := appstore.New(pool)
-	if err := store.Migrate(ctx); err != nil {
+	if err := migrateApp(ctx, pool); err != nil {
 		t.Fatalf("migrate app schema: %v", err)
 	}
 	var onlyAppFKs bool
@@ -270,12 +283,25 @@ func TestAppstorePostgreSQL(t *testing.T) {
 			t.Fatalf("reopen scratch store: %v", err)
 		}
 		t.Cleanup(freshPool.Close)
-		fresh := appstore.New(freshPool)
-		want := []appstore.HistoryEntry{{Revision: 1, Command: start}, {Revision: 2, Command: ban}, {Revision: 3, Command: undo}}
-		if history, err := fresh.History(ctx, created.ID); err != nil || !slices.Equal(history, want) {
-			t.Fatalf("persisted history did not round-trip: %v", err)
+		type loggedCommand struct {
+			Revision                    int64
+			Kind, TeamKey, Side, Action string
+			ChampionID                  int64
 		}
-		replayed, err := fresh.GetSeries(ctx, created.ID)
+		rows, err := freshPool.Query(ctx, `SELECT revision, kind, team_key, side, action, champion_id
+			FROM app.series_commands WHERE series_id = $1 ORDER BY revision`, created.ID)
+		if err != nil {
+			t.Fatalf("query persisted commands: %v", err)
+		}
+		want := []loggedCommand{
+			{1, "start_game", "scratch-b", "", "", 0},
+			{2, "apply", "", "blue", "ban", 0},
+			{3, "undo", "", "", "", 0},
+		}
+		if got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[loggedCommand]); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("persisted commands = %+v, want %+v: %v", got, want, err)
+		}
+		replayed, err := appstore.New(freshPool).GetSeries(ctx, created.ID)
 		games := replayed.State.Games()
 		if err != nil || replayed.State.Revision() != 3 || len(games) != 1 || games[0].BlueTeam != "scratch-b" || len(games[0].Actions) != 0 {
 			t.Fatalf("replayed series did not reflect undo: %v", err)
@@ -284,14 +310,11 @@ func TestAppstorePostgreSQL(t *testing.T) {
 
 	t.Run("plans_and_triple_key_tiers", func(t *testing.T) {
 		choices := []draft.Action{{Side: draft.Red, Kind: draft.Pick, ChampionID: 7}, {Side: draft.Blue, Kind: draft.Ban, ChampionID: 5}}
-		plan, err := store.CreatePlan(ctx, created.ID, choices)
+		plan, err := store.CreatePlan(ctx, created.ID, slices.Clone(choices))
 		if err != nil || plan.ID <= 0 {
 			t.Fatalf("create ordered coach plan: %v", err)
 		}
 		want := appstore.CoachPlan{ID: plan.ID, SeriesID: created.ID, Choices: choices}
-		if got, err := store.GetPlan(ctx, plan.ID); err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("coach plan did not round-trip: %v", err)
-		}
 		if got, err := store.ListPlans(ctx, created.ID); err != nil || !reflect.DeepEqual(got, []appstore.CoachPlan{want}) {
 			t.Fatalf("list ordered coach plans: %v", err)
 		}
@@ -351,7 +374,7 @@ func TestAppstorePostgreSQL(t *testing.T) {
 	})
 
 	t.Run("idempotent_migration_and_drift", func(t *testing.T) {
-		if err := store.Migrate(ctx); err != nil {
+		if err := migrateApp(ctx, pool); err != nil {
 			t.Fatalf("repeat app migration with existing data: %v", err)
 		}
 		want := []appstore.SeriesSummary{{ID: created.ID, Format: draft.Bo3, TeamA: "scratch-a", TeamB: "scratch-b", Revision: 3}}
@@ -362,7 +385,8 @@ func TestAppstorePostgreSQL(t *testing.T) {
 		if err != nil || tag.RowsAffected() != 1 {
 			t.Fatal("could not introduce checksum drift in scratch ledger")
 		}
-		if err := store.Migrate(ctx); !errors.Is(err, appstore.ErrMigrationHistory) {
+		var pgErr *pgconn.PgError
+		if err := migrateApp(ctx, pool); !errors.As(err, &pgErr) || pgErr.Code != "P9001" {
 			t.Fatalf("migration did not reject checksum drift: %v", err)
 		}
 	})
