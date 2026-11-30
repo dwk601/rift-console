@@ -1,12 +1,12 @@
-import { render } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createSignal, flush } from "solid-js";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import Brief, { type BriefProps } from "../src/features/brief";
 import type { DraftBoard, SeriesSummary } from "../src/features/draft/contracts";
 import type { Catalog, Filters, LeagueReport, RosterReport } from "../src/features/reports/contracts";
+import { createMount, json } from "./helpers";
 
 const agent = createAgent();
 const preferred: SeriesSummary = { seriesId: 71, format: 3, teams: ["birch", "cedar"], revision: 0 };
@@ -28,7 +28,6 @@ const between: DraftBoard = { ...active, games: [past], nextTurn: null, legalCha
 const locked: DraftBoard = { ...active, nextTurn: null, legalChampionIds: [], canSkipBan: false, canFinishGame: true };
 const finished: DraftBoard = { ...between, winnerTeamKey: "fen", canStartGame: false };
 
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 const cohort = (filters: Filters, games: number) => ({ filters, resolvedStage: "championship", games });
 const frequency = (n: number, N: number) => ({ n, N });
 const roster = (teamKey?: string): RosterReport => ({ cohort: cohort({ teamKey }, teamKey === "fen" ? 24 : 0),
@@ -56,12 +55,9 @@ const league = (teamKey?: string, opponentKey?: string): LeagueReport => ({
   }, series: [], seriesRecords: [],
 });
 
-let cleanup: (() => void) | undefined;
-afterEach(() => { cleanup?.(); cleanup = undefined; vi.unstubAllGlobals(); });
+const { mount: renderView } = createMount(() => vi.unstubAllGlobals());
 
 function mount(initial: SeriesSummary | null = working) {
-  const root = document.createElement("div");
-  document.body.append(root);
   const [series, setSeries] = createSignal<SeriesSummary | undefined>(initial ?? undefined);
   const [presentation, setPresentation] = createSignal(false);
   const [status, setStatus] = createSignal<ReturnType<BriefProps["selection"]["status"]>>("ready");
@@ -69,8 +65,7 @@ function mount(initial: SeriesSummary | null = working) {
   const selection: BriefProps["selection"] = {
     series, status, refresh, teamName: (key) => labels[key] ?? key, briefTeams: () => ["cedar", "birch"],
   };
-  const dispose = render(() => <Brief selection={selection} presentation={presentation()} setPresentation={setPresentation} />, root);
-  cleanup = () => { dispose(); root.remove(); };
+  renderView(() => <Brief selection={selection} presentation={presentation()} setPresentation={setPresentation} />);
   return { setSeries, setStatus, refresh };
 }
 

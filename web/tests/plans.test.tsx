@@ -1,11 +1,11 @@
-import { render } from "@solidjs/web";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createAgent } from "@ui-sdk/solid/agent";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../src/App";
 import type { CoachPlan, SeriesList, TierList } from "../src/features/draft/contracts";
 import type { Catalog } from "../src/features/reports/contracts";
+import { createMount, json, selectOption } from "./helpers";
 
 const agent = createAgent();
 const seriesPath = "/api/v1/draft/series";
@@ -29,25 +29,19 @@ const games = [
     { kind: "ban", side: "red", championId: 902 }] },
   { number: 2, actions: [{ kind: "pick", side: "blue", championId: 904 }] },
 ];
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 const revisions = (planId: number, gameNumber: number, ...rows: unknown[]) => json({ planId, gameNumber, revisions: rows });
 const emptyTiers: TierList = { tiers: [] };
 
-let cleanup: (() => void) | undefined;
-function mount(hash = "#/plans?seriesId=72") {
-  history.replaceState(null, "", `/${hash}`);
-  const root = document.createElement("div");
-  document.body.append(root);
-  const dispose = render(() => <App />, root);
-  cleanup = () => { dispose(); root.remove(); };
-}
-
-afterEach(() => {
-  cleanup?.();
+const { mount: renderView } = createMount(() => {
   vi.unstubAllGlobals();
   history.replaceState(null, "", "/");
   localStorage.clear();
 });
+
+function mount(hash = "#/plans?seriesId=72") {
+  history.replaceState(null, "", `/${hash}`);
+  renderView(() => <App />);
+}
 
 function stubApi(override?: (path: string, init: RequestInit) => Response | Promise<Response> | undefined) {
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
@@ -71,14 +65,7 @@ function stubApi(override?: (path: string, init: RequestInit) => Response | Prom
   return fetch;
 }
 
-async function agentSelect(ref: string, label: string) {
-  const choices = await agent.query({ within: ref, text: label });
-  if (!Array.isArray(choices)) throw new Error(choices.error);
-  const found = choices.flatMap((entry) => entry.items ?? []).find((item) => item.label.includes(label));
-  expect(found, `${ref}: ${label}`).toBeDefined();
-  const result = await agent.act({ steps: [{ ref, action: "setValue", args: [found!.value] }] });
-  expect(result.ok, result.error?.message).toBe(true);
-}
+const agentSelect = (ref: string, label: string) => selectOption(agent, ref, label, { match: "contains" });
 
 const editGame = (game: number) => screen.findByRole("button", { name: `Edit Game ${game} plan` });
 const editor = (game: number) => screen.findByRole("dialog", { name: `Edit Game ${game} plan` }).then(within);

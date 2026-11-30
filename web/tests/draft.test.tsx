@@ -1,12 +1,12 @@
-import { render } from "@solidjs/web";
 import { createSignal } from "solid-js";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import DraftRoom from "../src/features/draft/DraftRoom";
 import type { DraftAction, DraftBoard, DraftTurn, LaneMatchup, Recommendation, RecommendationsResult } from "../src/features/draft/contracts";
 import type { Catalog, LeagueReport, Role } from "../src/features/reports/contracts";
+import { createMount, json } from "./helpers";
 
 const agent = createAgent();
 const endpoint = "/api/v1/draft/series";
@@ -45,7 +45,7 @@ function recommendations(revision: number, role: RecommendationsResult["role"] =
   };
 }
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const { mount: renderView } = createMount(() => vi.unstubAllGlobals());
 function mount(handler: (path: URL, init: RequestInit) => Response | Promise<Response> | undefined,
   props: Parameters<typeof DraftRoom>[0] = {}) {
   const requests = vi.fn(async (path: string, init: RequestInit) => {
@@ -61,15 +61,10 @@ function mount(handler: (path: URL, init: RequestInit) => Response | Promise<Res
     throw new Error(`Unexpected test request: ${init.method ?? "GET"} ${url.pathname}`);
   });
   vi.stubGlobal("fetch", requests);
-  const root = document.createElement("div");
-  document.body.append(root);
-  const dispose = render(() => <DraftRoom {...props} />, root);
-  cleanup = () => { dispose(); root.remove(); };
+  renderView(() => <DraftRoom {...props} />);
   return requests;
 }
 
-let cleanup: (() => void) | undefined;
-afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); });
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const picker = () => within(screen.getByRole("region", { name: "Champion picker" }));

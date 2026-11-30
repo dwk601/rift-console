@@ -1,27 +1,27 @@
-import { render, type JSX } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { App } from "../src/App";
 import { reloadDocument } from "../src/api";
 import { EmptyState, ErrorState, LoadingState } from "../src/components/RequestStates";
 import type { H2HReport, H2HTeam } from "../src/features/compare/contracts";
 import type { DraftBoard, SeriesSummary } from "../src/features/draft/contracts";
 import type { Catalog, Filters, LeagueReport, MacroReport, RosterReport } from "../src/features/reports/contracts";
+import { createMount, json, reportQueries, selectOption } from "./helpers";
 
 vi.mock(import("../src/api"), async (original) => ({ ...await original(), reloadDocument: vi.fn() }));
 
 let allowLogout = false;
 const agent = createAgent({ allow: (step) => !step.confirm || allowLogout });
-let cleanup: (() => void) | undefined;
-
-function mount(component: () => JSX.Element) {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const dispose = render(component, root);
-  cleanup = () => { dispose(); root.remove(); };
-}
+const { mount, unmount } = createMount(() => {
+  allowLogout = false;
+  vi.mocked(reloadDocument).mockReset();
+  localStorage.clear();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  history.replaceState(null, "", "/");
+});
 
 const catalog: Catalog = {
   teams: [{ key: "cedar", name: "Cedar", hasLck: true }, { key: "sample nine", name: "Sample Nine", hasLck: false }],
@@ -29,10 +29,6 @@ const catalog: Catalog = {
   patches: ["16.4"],
   champions: [{ id: 901, name: "Placeholder One" }, { id: 902, name: "Placeholder Two" }],
 };
-
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
-}
 
 function stubReports(override?: (url: URL, init: RequestInit) => Response | Promise<Response> | undefined) {
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
@@ -68,11 +64,6 @@ function stubReports(override?: (url: URL, init: RequestInit) => Response | Prom
   return fetch;
 }
 
-function reportQueries(fetch: ReturnType<typeof stubReports>, endpoint: string) {
-  return fetch.mock.calls.map(([path]) => new URL(path, location.origin))
-    .filter((url) => url.pathname === `/api/v1/${endpoint}`).map((url) => Object.fromEntries(url.searchParams));
-}
-
 async function openPalette(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Search" }));
   return within(await screen.findByRole("dialog", { name: "Command palette" }));
@@ -88,17 +79,6 @@ async function answer(question: string) {
   expect(region.getByRole("heading", { name: question })).toBeDefined();
   return region.getByRole("status");
 }
-
-afterEach(() => {
-  cleanup?.();
-  cleanup = undefined;
-  allowLogout = false;
-  vi.mocked(reloadDocument).mockReset();
-  localStorage.clear();
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-  history.replaceState(null, "", "/");
-});
 
 test("does not show logout or errors when the loopback session endpoint returns 404", async () => {
   const fetch = stubReports();
@@ -195,7 +175,7 @@ test("session loss reloads the exact URL only once even when unauthorized persis
   expect(history.state.unrelated).toBe("keep");
   expect(fetch.mock.calls.every(([, init]) => !init.method || init.method === "GET")).toBe(true);
 
-  cleanup?.();
+  unmount();
   mount(() => <App />);
   const recovery = await screen.findByRole("heading", { name: "Your session has ended" });
   expect(document.activeElement).toBe(recovery);
@@ -332,10 +312,7 @@ test("the named agent palette answers from the current Scouting response and nev
   expect(screen.getByText("Oracle’s Elixir · Gold at 10 minutes: 2 of 4 cohort games measured.")).toBeDefined();
   expect(reportQueries(fetch, "macro")).toHaveLength(1);
 
-  const side = await agent.query({ within: "Side", text: "Blue" });
-  if (!Array.isArray(side)) throw new Error(side.error);
-  const blue = side.flatMap((entry) => entry.items ?? []).find((entry) => entry.label === "Blue");
-  expect(await agent.act({ steps: [{ ref: "Side", action: "setValue", args: [blue?.value ?? "Blue"] }] })).toMatchObject({ ok: true });
+  await selectOption(agent, "Side", "Blue", { fallbackToLabel: true });
   await screen.findByText("The 10-minute gold difference was not measured for this cohort.");
   expect(screen.getByText("Oracle’s Elixir · Gold at 10 minutes: 0 of 4 cohort games measured.")).toBeDefined();
   const user = userEvent.setup();
@@ -428,13 +405,7 @@ function boardRequests(fetch: ReturnType<typeof stubReports>) {
   return fetch.mock.calls.map(([path]) => path).filter((path) => /^\/api\/v1\/draft\/series\/\d+$/.test(path));
 }
 
-async function choose(label: string, name: string) {
-  const choices = await agent.query({ text: name, within: label });
-  if (!Array.isArray(choices)) throw new Error(choices.error);
-  const item = choices.flatMap((entry) => entry.items ?? []).find((entry) => entry.label === name);
-  expect(item).toBeDefined();
-  expect(await agent.act({ steps: [{ ref: label, action: "setValue", args: [item!.value] }] })).toMatchObject({ ok: true });
-}
+const choose = (label: string, name: string) => selectOption(agent, label, name);
 
 test("uses the latest verified unfinished series, prefers the catalog-key matchup on Brief, and keeps an explicit selection across routes and reload", async () => {
   const fetch = stubReports((url) => {
@@ -473,7 +444,7 @@ test("uses the latest verified unfinished series, prefers the catalog-key matchu
   location.hash = "#/draft";
   await selectedSeries(64);
   await screen.findByRole("heading", { name: "Start Game 1" });
-  cleanup?.();
+  unmount();
   history.replaceState(null, "", "/#/brief");
   mount(() => <App />);
   await matchupHeading("Cedar vs Sample Nine");
@@ -549,7 +520,7 @@ test("a draft mutation that returns 401 is never replayed, including after a rem
   expect(reloadDocument).toHaveBeenCalledExactlyOnceWith();
   expect(location.href).toBe(url);
 
-  cleanup?.();
+  unmount();
   mount(() => <App />);
   await screen.findByRole("button", { name: "Set up series" });
   expect(fetch.mock.calls.filter(([, init]) => init.method === "POST").map(([path]) => path)).toEqual([seriesPath]);
@@ -562,7 +533,7 @@ test("shows the demo tour only when enabled and takes visitors to working screen
   expect(await screen.findByRole("heading", { name: "Page not found" })).toBeDefined();
   expect(screen.queryByRole("link", { name: /feature/i })).toBeNull();
   expect((await openPalette(userEvent.setup())).queryByRole("option", { name: "Open Feature Map" })).toBeNull();
-  cleanup?.();
+  unmount();
   mount(() => <App demoFeatures />);
   expect(await screen.findByRole("heading", { name: "Feature Map" })).toBeDefined();
   expect(screen.getByRole("link", { name: "Feature Map", current: "page" })).toBeDefined();

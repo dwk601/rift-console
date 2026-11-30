@@ -1,25 +1,16 @@
-import { render, type JSX } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createSignal, flush } from "solid-js";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { EvidenceBadge } from "../src/components/EvidenceBadge";
 import { ReportEvidence } from "../src/components/ReportEvidence";
 import type { Catalog, LeagueReport, MacroReport, RolePick } from "../src/features/reports/contracts";
 import type { EvidenceQuestion } from "../src/routes";
+import { createMount } from "./helpers";
 
 const agent = createAgent();
-let cleanup: (() => void) | undefined;
-
-afterEach(() => cleanup?.());
-
-function mount(component: () => JSX.Element) {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const dispose = render(component, root);
-  cleanup = () => { dispose(); root.remove(); };
-}
+const { mount } = createMount();
 
 test.each([
   [4, "One-off"], [5, "Thin"], [19, "Thin"], [20, "Solid"],

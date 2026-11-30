@@ -1,10 +1,10 @@
-import { render } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { Scouting } from "../src/features/reports/Scouting";
 import type { Catalog, Kill, MacroReport, Objective, RosterReport } from "../src/features/reports/contracts";
+import { createMount, json } from "./helpers";
 
 const team = "Uplink";
 const teamKey = "uplink";
@@ -46,7 +46,10 @@ const roster: RosterReport = {
     champions: [{ championId: 880, wins: { n: 1, N: 4 } }] }],
 };
 const agent = createAgent();
-let dispose: (() => void) | undefined;
+const { mount } = createMount(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function open(stage: string, report: MacroReport = macro) {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
@@ -61,16 +64,12 @@ function open(stage: string, report: MacroReport = macro) {
         ...cohort.filters, competition: url.searchParams.get("competition"), season: Number(url.searchParams.get("season")), last10: url.searchParams.has("last10"),
       } } };
     } else throw new Error(`Unexpected request: ${path}`);
-    return new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+    return json(data);
   });
   vi.stubGlobal("fetch", fetch);
-  const target = document.body.appendChild(document.createElement("main"));
-  const unmount = render(() => <Scouting search={new URLSearchParams({ stage, teamKey }).toString()} />, target);
-  dispose = () => { unmount(); target.remove(); };
+  mount(() => <Scouting search={new URLSearchParams({ stage, teamKey }).toString()} />, "main");
   return fetch;
 }
-
-afterEach(() => { dispose?.(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 test("the scouting report connects means, objective counts and measured median times to the selected identity", async () => {
   open(old.key);

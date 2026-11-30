@@ -1,9 +1,9 @@
-import { render } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, within } from "@testing-library/dom";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { League } from "../src/features/reports/League";
 import type { Catalog, Filters, LeagueReport, RosterReport } from "../src/features/reports/contracts";
+import { createMount, reportQueries, setAgentValue } from "./helpers";
 
 const catalog: Catalog = {
   stages: [
@@ -26,12 +26,7 @@ const draft: LeagueReport["draft"] = {
 };
 
 const agent = createAgent();
-let unmount: (() => void) | undefined;
-
-afterEach(() => {
-  unmount?.();
-  vi.unstubAllGlobals();
-});
+const { mount } = createMount(() => vi.unstubAllGlobals());
 
 function mountLeague(resolve: (query: URLSearchParams) => LeagueReport, search?: string) {
   const fetch = vi.fn(async (input: string) => {
@@ -44,19 +39,15 @@ function mountLeague(resolve: (query: URLSearchParams) => LeagueReport, search?:
     throw new Error("Unexpected report request");
   });
   vi.stubGlobal("fetch", fetch);
-  const root = document.body.appendChild(document.createElement("div"));
-  const dispose = render(() => <League search={search} />, root);
-  unmount = () => { dispose(); root.remove(); };
-  return (endpoint: string) => fetch.mock.calls.map(([path]) => new URL(path, location.origin))
-    .filter((url) => url.pathname === `/api/v1/${endpoint}`).map((url) => Object.fromEntries(url.searchParams));
+  mount(() => <League search={search} />);
+  return (endpoint: string) => reportQueries(fetch, endpoint);
 }
 
 async function choose(label: string, option: string) {
   const select = agent.snapshot().find((entry) => entry.label === label && !entry.offPage);
   const value = select?.items?.find((item) => item.label === option)?.value;
   expect(value, `${label}: ${option}`).toBeDefined();
-  const result = await agent.act({ steps: [{ ref: label, action: "setValue", args: [value] }] });
-  expect(result.ok, result.error?.message).toBe(true);
+  await setAgentValue(agent, label, value);
 }
 
 function report(filters: Filters = {}, games = 5): LeagueReport {

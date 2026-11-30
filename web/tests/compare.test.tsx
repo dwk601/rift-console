@@ -1,12 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { render } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { createSignal } from "solid-js";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import Compare from "../src/features/compare/Compare";
 import type { H2HReport, H2HTeam } from "../src/features/compare/contracts";
 import type { Catalog, LeagueReport, Snapshot } from "../src/features/reports/contracts";
+import { createMount, json, selectOption } from "./helpers";
 
 const catalog: Catalog = {
   teams: [
@@ -58,17 +58,9 @@ const recent: H2HReport = {
 };
 
 const agent = createAgent();
-let cleanup: (() => void) | undefined;
+const { mount: renderView } = createMount(() => vi.unstubAllGlobals());
 function mount(search = () => "") {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const dispose = render(() => <Compare search={search()} />, root);
-  cleanup = () => { dispose(); root.remove(); };
-}
-afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); });
-
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+  renderView(() => <Compare search={search()} />);
 }
 
 function mockFetch(h2h: (url: URL, init: RequestInit) => Response | Promise<Response>) {
@@ -104,14 +96,7 @@ function params(fetch: ReturnType<typeof mockFetch>, endpoint: "h2h" | "league")
   return requests(fetch, endpoint).map(([url]) => Object.fromEntries(url.searchParams));
 }
 
-async function choose(label: string, option: string) {
-  const choices = await agent.query({ text: option, within: label });
-  if (!Array.isArray(choices)) throw new Error(choices.error);
-  const item = choices.flatMap((choice) => choice.items ?? []).find((entry) => entry.label === option);
-  expect(item).toBeDefined();
-  const outcome = await agent.act({ steps: [{ ref: label, action: "setValue", args: [item!.value] }] });
-  expect(outcome.ok, outcome.error?.message).toBe(true);
-}
+const choose = (label: string, option: string) => selectOption(agent, label, option);
 
 const pairing = { teamKey: "flint", opponentKey: "spruce" };
 const archiveRequest = { competition: "domestic", season: "2025", ...pairing };

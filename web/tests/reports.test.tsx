@@ -1,10 +1,10 @@
-import { render, type JSX } from "@solidjs/web";
 import { createAgent } from "@ui-sdk/solid/agent";
 import { screen, waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { League, Scouting } from "../src/features/reports";
 import type { Catalog, LeagueReport, MacroReport, RosterReport } from "../src/features/reports/contracts";
+import { createMount, json as respond, reportQueries as requests, selectOption } from "./helpers";
 
 const catalog: Catalog = {
   teams: [{ key: "orchard", name: "Orchard", hasLck: true }, { key: "harbor", name: "Harbor", hasLck: true }],
@@ -69,18 +69,7 @@ const roster: RosterReport = {
   ],
 };
 const agent = createAgent();
-let cleanup: (() => void) | undefined;
-
-function mount(component: () => JSX.Element) {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const unmount = render(component, root);
-  cleanup = () => { unmount(); root.remove(); };
-}
-
-function respond(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
-}
+const { mount } = createMount(() => vi.unstubAllGlobals());
 
 function fetchReports(reports: (url: URL, init: RequestInit) => Response | Promise<Response>) {
   const fetch = vi.fn(async (input: string, init: RequestInit) => {
@@ -95,26 +84,13 @@ function fetchReports(reports: (url: URL, init: RequestInit) => Response | Promi
   return fetch;
 }
 
-function requests(fetch: ReturnType<typeof fetchReports>, endpoint: string) {
-  return fetch.mock.calls.map(([path]) => new URL(path, location.origin))
-    .filter((url) => url.pathname === `/api/v1/${endpoint}`).map((url) => Object.fromEntries(url.searchParams));
-}
-
-async function select(label: string, option: string) {
-  const query = await agent.query({ within: label, text: option });
-  if (!Array.isArray(query)) throw new Error(query.error);
-  const item = query.flatMap((entry) => entry.items ?? []).find((entry) => entry.label === option);
-  const result = await agent.act({ steps: [{ ref: label, action: "setValue", args: [item?.value ?? option] }] });
-  expect(result.ok, result.error?.message).toBe(true);
-}
+const select = (label: string, option: string) => selectOption(agent, label, option, { fallbackToLabel: true });
 
 function expectNamedControls(names: string[]) {
   const controls = agent.snapshot().filter((entry) => !entry.offPage && entry.component !== "more");
   expect(controls.every((entry) => Boolean(entry.label))).toBe(true);
   expect(controls.map((entry) => entry.label)).toEqual(expect.arrayContaining(names));
 }
-
-afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); });
 
 test("scouting keeps partial snapshots, hides an unmeasured map, then plots only available positions", async () => {
   const fetch = fetchReports((url) => respond(url.searchParams.get("stage") === "Old/Stage" ? measured : uncovered));
