@@ -55,7 +55,7 @@ class Registry:
 
 
 def default_registry() -> Registry:
-    """Lazy registry over the fixed module names (stubs raise NotImplementedError)."""
+    """Lazy registry over the fixed source package names."""
 
     def validator(name: str) -> Callable[[Context], SourceReport]:
         return lambda ctx: importlib.import_module(f"{_MODULES[name]}.validate").validate(ctx)

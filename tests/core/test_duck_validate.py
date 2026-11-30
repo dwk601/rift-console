@@ -1,7 +1,5 @@
-import importlib.util
 import subprocess
 import sys
-from pathlib import Path
 
 import duckdb
 import pyarrow.parquet as pq
@@ -15,15 +13,7 @@ from c9data.sources.cdragon import tables as cd
 from c9data.sources.gptilt import tables as gp
 from c9data.registry import Context
 from c9data.tables import write_table
-
-REPO = Path(__file__).resolve().parents[2]
-
-
-def script(name):
-    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+from scripts import build_core as build_core_cli, build_duckdb as build_duckdb_cli
 
 
 def make(tmp_path, *, grid=True, flaws=False, **kw):
@@ -182,14 +172,13 @@ def test_build_scripts_run_end_to_end_and_without_grid(tmp_path):
     c9 = tmp_path / "c9"
     build_tree(c9 / "processed", flaws=False, extra_grid_games=0)
     env = {"C9_DATA_DIR": str(c9), "STL_DATA_DIR": str(tmp_path / "stl")}
-    core, duck = script("build_core"), script("build_duckdb")
-    assert core.main([], env=env) == 0 and duck.main([], env=env) == 0
+    assert build_core_cli.main([], env=env) == 0 and build_duckdb_cli.main([], env=env) == 0
     assert (c9 / "c9.duckdb").is_file()
     import shutil
 
     shutil.rmtree(c9 / "processed" / "grid")
-    assert core.main(["--without-grid", "--no-player-crosswalk"], env=env) == 0
-    assert duck.main(["--without-grid"], env=env) == 0
+    assert build_core_cli.main(["--without-grid", "--no-player-crosswalk"], env=env) == 0
+    assert build_duckdb_cli.main(["--without-grid"], env=env) == 0
     assert not (c9 / "processed" / "core" / "core_game_participants.parquet").exists()
     assert "grid_game_id" not in pq.read_schema(c9 / "processed" / "core" / "core_games.parquet").names
 
@@ -197,5 +186,5 @@ def test_build_scripts_run_end_to_end_and_without_grid(tmp_path):
 def test_build_core_script_reports_failure(tmp_path, capsys):
     c9 = tmp_path / "c9"
     env = {"C9_DATA_DIR": str(c9), "STL_DATA_DIR": str(tmp_path / "stl")}
-    assert script("build_core").main([], env=env) == 1
+    assert build_core_cli.main([], env=env) == 1
     assert "FAIL core" in capsys.readouterr().out

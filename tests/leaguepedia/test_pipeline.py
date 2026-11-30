@@ -11,6 +11,7 @@ from c9data.registry import Context
 from c9data.sources.leaguepedia import fetch, tables
 from c9data.sources.leaguepedia import validate as lp_validate
 from c9data.sources.leaguepedia.normalize import normalize, to_bool, to_int, to_ts
+from scripts import fetch_leaguepedia
 
 NOW = lambda: dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)  # noqa: E731
 QUERIES = 10  # 5 aggregate counts + one page per table
@@ -182,15 +183,8 @@ def test_specs_have_no_forbidden_column_names():
 
 
 def test_cli_rejects_offline_with_refresh():
-    import importlib.util
-    from pathlib import Path
-
-    f = Path(__file__).resolve().parents[2] / "scripts" / "fetch_leaguepedia.py"
-    spec = importlib.util.spec_from_file_location("fetch_script", f)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     with pytest.raises(SystemExit) as e:
-        mod.main(["--offline", "--refresh"])
+        fetch_leaguepedia.main(["--offline", "--refresh"])
     assert e.value.code == 2
 
 

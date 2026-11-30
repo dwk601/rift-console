@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import importlib.util
 import subprocess
 import uuid
 from pathlib import Path
 
 import pytest
-
-REPO = Path(__file__).resolve().parents[1]
 
 
 class FakeClock:
@@ -85,11 +82,3 @@ def stl_dir(tmp_path: Path, ids: dict[str, str]) -> Path:
     (d / "meta" / "teams.csv").write_text(f"team_id,name\n{ids['team']},A\n{ids['short']},B\n")
     (d / "meta" / "games.csv").write_text(f"game_id,series_id\n{ids['game']},{ids['series']}\n")
     return d
-
-
-@pytest.fixture(scope="session")
-def validate_mod():
-    spec = importlib.util.spec_from_file_location("validate_script", REPO / "scripts" / "validate.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
