@@ -14,7 +14,8 @@ var migrations embed.FS
 
 var ErrMigrationHistory = errors.New("appstore: migration history does not match embedded migrations")
 
-// MigrationSQL is the owner-only batch used by pgx and by the local provisioner.
+// MigrationSQL is the owner-only batch that cmd/c9-app-provision runs through psql.
+// Only the integration tests behind the appstore_integration tag apply it through pgx.
 // It requires an enclosing transaction and does not grant any privileges.
 func MigrationSQL() (string, error) {
 	files, err := migrations.ReadDir("migrations")
