@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from c9data.tables import Column, TableSpec
 
-TABLE_NAMES = ("lp_tournaments", "lp_matches", "lp_games", "lp_game_players", "lp_draft_actions")
-
 
 def _c(name: str, dtype: str = "string", kind: str = "text") -> Column:
     return Column(name, dtype, kind)

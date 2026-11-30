@@ -185,13 +185,12 @@ def normalize(raw: Mapping[str, list[Row]]) -> Normalized:
         _with_patch(row, r.get("patch"))
         games.append(row)
     game_ids = {g["game_id"] for g in games}
-    raw_game_ids = {to_str(g["game_id"]) for g in raw_games}
+    sg_by_id = {to_str(g["game_id"]): g for g in raw_games}
 
     players = [_convert(T.GAME_PLAYERS.columns, r) for r in raw["players"] if to_str(r["game_id"]) in game_ids]
 
     draft: list[Row] = []
     orphans: list[str] = []
-    sg_by_id = {to_str(g["game_id"]): g for g in raw_games}
     for r in raw["picks_bans"]:
         gid = to_str(r["game_id"])
         if gid not in sg_by_id:

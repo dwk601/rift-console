@@ -131,57 +131,50 @@ _EVENT_BASE = (
     C("clock_seconds", "float", "number"),
 )
 
-KILL_EVENTS = TableSpec(
+_ACTOR_COLUMNS = (
+    C("actor_type", "string", "text"),
+    C("player_id", "string", "id"),
+    C("team_id", "string", "id"),
+    C("x", "float", "number"),
+    C("y", "float", "number"),
+)
+
+
+def _event_table(name: str, description: str, *columns: C) -> TableSpec:
+    return TableSpec(name, (*_EVENT_BASE, *columns), ("event_id",), description)
+
+
+KILL_EVENTS = _event_table(
     "grid_kill_events",
-    (
-        *_EVENT_BASE,
-        C("killer_type", "string", "text"),
-        C("killer_player_id", "string", "id"),
-        C("killer_team_id", "string", "id"),
-        C("victim_player_id", "string", "id"),
-        C("victim_team_id", "string", "id"),
-        C("killer_x", "float", "number"),
-        C("killer_y", "float", "number"),
-        C("victim_x", "float", "number"),
-        C("victim_y", "float", "number"),
-        C("assist_player_ids", "string", "text"),
-        C("n_assists", "int", "number"),
-    ),
-    ("event_id",),
     "player-/team-/game-killed-player events; assist_player_ids is comma-joined.",
+    C("killer_type", "string", "text"),
+    C("killer_player_id", "string", "id"),
+    C("killer_team_id", "string", "id"),
+    C("victim_player_id", "string", "id"),
+    C("victim_team_id", "string", "id"),
+    C("killer_x", "float", "number"),
+    C("killer_y", "float", "number"),
+    C("victim_x", "float", "number"),
+    C("victim_y", "float", "number"),
+    C("assist_player_ids", "string", "text"),
+    C("n_assists", "int", "number"),
 )
 
-OBJECTIVE_EVENTS = TableSpec(
+OBJECTIVE_EVENTS = _event_table(
     "grid_objective_events",
-    (
-        *_EVENT_BASE,
-        C("category", "string", "text"),
-        C("objective_type", "string", "text"),
-        C("actor_type", "string", "text"),
-        C("player_id", "string", "id"),
-        C("team_id", "string", "id"),
-        C("x", "float", "number"),
-        C("y", "float", "number"),
-    ),
-    ("event_id",),
     "category 'slay' (typed slays, generic slayDragon dropped) or 'plate' (union of player- and team-completed turret plate events).",
+    C("category", "string", "text"),
+    C("objective_type", "string", "text"),
+    *_ACTOR_COLUMNS,
 )
 
-STRUCTURE_EVENTS = TableSpec(
+STRUCTURE_EVENTS = _event_table(
     "grid_structure_events",
-    (
-        *_EVENT_BASE,
-        C("structure_type", "string", "text"),
-        C("structure_id", "string", "id"),
-        C("structure_side", "string", "text"),
-        C("actor_type", "string", "text"),
-        C("player_id", "string", "id"),
-        C("team_id", "string", "id"),
-        C("x", "float", "number"),
-        C("y", "float", "number"),
-    ),
-    ("event_id",),
     "{player,team}-destroyed-{tower,fortifier,base}; the duplicate *-completed-destroy* events are dropped.",
+    C("structure_type", "string", "text"),
+    C("structure_id", "string", "id"),
+    C("structure_side", "string", "text"),
+    *_ACTOR_COLUMNS,
 )
 
 ALL = (SERIES, GAMES, GAME_TEAMS, GAME_PLAYERS, DRAFT_ACTIONS, KILL_EVENTS, OBJECTIVE_EVENTS, STRUCTURE_EVENTS)

@@ -182,7 +182,6 @@ def build_core(
                 "red_team_name": g["team2"],
             }
         )
-    game_by_id = {g["game_id"]: g for g in games}
     res.stats["games"] = len(games)
 
     # ---- LP participants by (game, side, champion): needed for GRID pick verification and the crosswalk

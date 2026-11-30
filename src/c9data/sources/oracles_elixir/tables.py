@@ -17,7 +17,6 @@ INTERNATIONAL = ("FST", "MSI", "WLDs")
 YEARS = (2025, 2026)
 TEAM_PARTICIPANTS = {100: "Blue", 200: "Red"}
 PLAYER_PARTICIPANTS = tuple(range(1, 11))
-POSITIONS = ("top", "jng", "mid", "bot", "sup")
 
 
 @dataclass(frozen=True)
@@ -74,8 +73,6 @@ PLAYER_FIELDS: list[Field] = (
          ("earned gpm", "earned_gpm"), "earnedgoldshare", "cspm")
     + _timed()
 )
-
-GAME_HEADS = ("league", "year", "split", "playoffs", "date", "game", "patch", "datacompleteness")
 
 
 def _col(f: Field) -> Column:

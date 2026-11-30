@@ -13,7 +13,6 @@ from c9data.patch import parse_patch
 from c9data.sources.grid.feed import FeedError, SessionData
 
 _DURATION_RE = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$")
-TABLE_KEYS = ("series", "games", "teams", "players", "drafts", "kills", "objectives", "structures")
 
 
 @dataclass
