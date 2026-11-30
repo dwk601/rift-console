@@ -1,10 +1,8 @@
-import json
 import uuid
 
 import pytest
 
 from c9data import gitguard
-from c9data.tables import Column, TableSpec, write_table
 
 
 def run(repo, stl):
@@ -228,98 +226,6 @@ def test_staged_content_is_checked_not_worktree(repo, stl_dir, ids, stage_files)
     stage_files(repo, {"w.md": f"id {ids['series']}\n"})
     (repo / "w.md").write_text("clean\n")
     assert any("w.md:1" in x for x in run(repo, stl_dir).failures)
-
-
-# ---- samples checks ----
-
-SPEC = TableSpec(
-    "lp_games",
-    (Column("game_id", "string", "id", nullable=False), Column("handle", "string", "person_handle")),
-    ("game_id",),
-)
-
-
-GT_SPEC = TableSpec("gptilt_games", (Column("game_id", "string", "id", nullable=False),), ("game_id",))
-PIN = "a" * 40
-
-
-def specs_for(source):
-    if source == "gptilt":
-        return [GT_SPEC]
-    if source != "leaguepedia":
-        raise NotImplementedError
-    return [SPEC]
-
-
-def make_samples(repo, csv_text, processed, rows=None):
-    (repo / "data" / "samples").mkdir(parents=True, exist_ok=True)
-    (repo / "data" / "samples" / "lp_games.csv").write_text(csv_text)
-    if rows is not None:
-        write_table(SPEC, rows, processed / "leaguepedia")
-
-
-def test_samples_ok(repo, tmp_path):
-    proc = tmp_path / "processed"
-    make_samples(repo, "game_id,handle\nG1,H1\nG2,\n", proc, [{"game_id": "G1", "handle": "H1"}, {"game_id": "G2"}, {"game_id": "G3"}])
-    r = gitguard.check_samples(repo, proc, specs_for, None)
-    assert not r.failures and not r.skipped
-
-
-def test_samples_failures(repo, tmp_path):
-    proc = tmp_path / "processed"
-    make_samples(repo, "game_id,handle\nG1,Name (Real Person)\nG9,H\n", proc, [{"game_id": "G1", "handle": "Name (Real Person)"}])
-    (repo / "data" / "samples" / "oe_games.csv").write_text("x\n")
-    f = gitguard.check_samples(repo, proc, specs_for, None).failures
-    assert any("oe_games.csv" in x and "allowed list" in x for x in f)
-    assert any("person_handle" in x for x in f)
-    assert not any("rows not in the processed table" in x for x in f)  # unpinned lp: DRIFT, not fatal
-
-
-def test_samples_lp_row_mismatch_is_drift_not_failure(repo, tmp_path):
-    proc = tmp_path / "processed"
-    make_samples(repo, "game_id,handle\nG1,H\nG9,H\n", proc, [{"game_id": "G1", "handle": "H"}])
-    r = gitguard.check_samples(repo, proc, specs_for, None, {"gptilt": PIN})
-    assert not r.failures
-    assert any(n.startswith("DRIFT samples:") and "1 rows" in n and "regenerate and review locally" in n for n in r.notes)
-
-
-def _gptilt_sample(repo, proc, revision):
-    (repo / "data" / "samples").mkdir(parents=True, exist_ok=True)
-    (repo / "data" / "samples" / "gptilt_games.csv").write_text("game_id\nG1\nG9\n")
-    write_table(GT_SPEC, [{"game_id": "G1"}], proc / "gptilt")
-    (proc / "gptilt" / "_source.json").write_text(json.dumps({"revision": revision}))
-
-
-def test_samples_gptilt_mismatch_fatal_at_pin_drift_otherwise(repo, tmp_path):
-    proc = tmp_path / "processed"
-    _gptilt_sample(repo, proc, PIN)
-    f = gitguard.check_samples(repo, proc, specs_for, None, {"gptilt": PIN})
-    assert any("1 rows not in the processed table" in x for x in f.failures)
-    _gptilt_sample(repo, proc, "b" * 40)
-    r = gitguard.check_samples(repo, proc, specs_for, None, {"gptilt": PIN})
-    assert not r.failures and any(n.startswith("DRIFT samples:") for n in r.notes)
-
-
-def test_samples_header_mismatch_and_skip(repo, tmp_path):
-    proc = tmp_path / "processed"
-    make_samples(repo, "game_id,other\nG1,H\n", proc)
-    assert any("header differs" in x for x in gitguard.check_samples(repo, proc, specs_for, None).failures)
-    make_samples(repo, "game_id,handle\nG1,H\n", proc)
-    r = gitguard.check_samples(repo, proc, specs_for, None)
-    assert r.skipped and not r.failures and any("SKIPPED" in n for n in r.notes)
-
-
-def test_samples_tier_u(repo, tmp_path, stl_dir, ids):
-    proc = tmp_path / "processed"
-    make_samples(repo, f"game_id,handle\n{ids['game']},H\n", proc, [{"game_id": ids["game"], "handle": "H"}])
-    f = gitguard.check_samples(repo, proc, specs_for, gitguard.load_guard_ids(stl_dir)).failures
-    assert any("tier U" in x for x in f)
-
-
-def test_samples_spec_not_implemented_fails(repo, tmp_path):
-    make_samples(repo, "game_id\nG1\n", tmp_path / "p")
-    f = gitguard.check_samples(repo, tmp_path / "p", lambda s: (_ for _ in ()).throw(NotImplementedError()), None).failures
-    assert any("no TableSpec" in x for x in f)
 
 
 # ---- real header set, list-valued columns, uncovered columns ----

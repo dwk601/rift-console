@@ -15,24 +15,14 @@ import math
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from c9data import privacy
-from c9data.tables import TableSpec, csv_cell
 
 FORBIDDEN_EXT_RE = re.compile(r"\.(zst|jsonl|ndjson|parquet|sqlite|duckdb|csv|tsv)$", re.IGNORECASE)
 GRID_DIR_NAME = "stl-hackathon-2026-grid-starter"
 SAMPLES_DIR = "data/samples"
 ATTRIBUTION_PATH = f"{SAMPLES_DIR}/ATTRIBUTION.md"
-# Local --all checks still support the sample generator; this list grants no Git exemption.
-SAMPLE_FILES = frozenset(
-    {f"lp_{t}.csv" for t in ("tournaments", "matches", "games", "game_players", "draft_actions")}
-    | {f"gptilt_{t}.csv" for t in ("tournaments", "matches", "games")}
-    | {"ATTRIBUTION.md"}
-)
-SAMPLE_TABLE_SOURCE = {"lp": "leaguepedia", "gptilt": "gptilt"}
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 # Overlapping search: a UUID-shaped prefix must not absorb a real id that starts inside it.
 UUID_OVERLAP_RE = re.compile(r"(?=(" + UUID_RE.pattern + r"))")
@@ -206,8 +196,6 @@ def scan_text(
     path: str,
     text: str,
     ids: GuardIds,
-    *,
-    numeric: bool = True,
 ) -> list[str]:
     """Return failure lines for one file's text. Tokens are never printed."""
     fails: list[str] = []
@@ -215,8 +203,6 @@ def scan_text(
         for m in UUID_OVERLAP_RE.finditer(line):
             if m.group(1).lower() in ids.uuids:
                 fails.append(f"{path}:{lineno}: tier U id (UUID shape)")
-        if not numeric:
-            continue
         lock_artifact = _LOCK_ARTIFACT_RE.fullmatch(line) if path == "uv.lock" else None
         for m in NUM_TOKEN_RE.finditer(line):
             if lock_artifact and m.span() == lock_artifact.span("size"):
@@ -490,95 +476,4 @@ def git_guard(repo: Path, stl_dir: Path) -> GuardResult:
         return GuardResult(failures=[str(exc)])
     res = GuardResult(failures=check_paths(files))
     res.extend(content_guard(blobs, stl_dir))
-    return res
-
-
-# ---- local sample checks (not Git exemptions) ----
-
-
-def _pin_matches(source: str, pins: Mapping[str, str], processed_root: Path) -> bool:
-    pin = pins.get(source)
-    if pin is None:
-        return False
-    try:
-        info = json.loads((processed_root / source / "_source.json").read_text())
-    except (OSError, ValueError):
-        return False
-    return isinstance(info, dict) and info.get("revision") == pin
-
-
-SpecsFor = Callable[[str], list[TableSpec]]
-
-
-def check_samples(
-    repo: Path,
-    processed_root: Path,
-    specs_for: SpecsFor,
-    ids: GuardIds | None,
-    pins: Mapping[str, str] | None = None,
-) -> GuardResult:
-    """Filename list, header vs TableSpec, row subset vs processed tables, handle and tier U checks.
-
-    ``pins`` maps a source name to its pinned revision. The row-subset check is fatal only for a
-    pinned source whose ``_source.json`` revision equals the pin; for every other source (unpinned
-    Leaguepedia, or a pinned source at another revision) a mismatch is a DRIFT note, not a failure.
-    """
-    import pyarrow.parquet as pq
-
-    pins = pins or {}
-
-    res = GuardResult()
-    d = repo / SAMPLES_DIR
-    if not d.is_dir() or not any(d.iterdir()):
-        res.notes.append("samples: none present")
-        return res
-    for f in sorted(d.iterdir()):
-        if f.name not in SAMPLE_FILES:
-            res.failures.append(f"samples: file not in the allowed list: {f.name}")
-    spec_cache: dict[str, dict[str, TableSpec]] = {}
-    skipped_subset = False
-    for f in sorted(d.glob("*.csv")):
-        if f.name not in SAMPLE_FILES:
-            continue
-        table = f.stem
-        source = SAMPLE_TABLE_SOURCE[table.split("_", 1)[0]]
-        if source not in spec_cache:
-            try:
-                spec_cache[source] = {s.name: s for s in specs_for(source)}
-            except NotImplementedError:
-                spec_cache[source] = {}
-        spec = spec_cache[source].get(table)
-        if spec is None:
-            res.failures.append(f"samples: no TableSpec for {table} (cannot check header)")
-            continue
-        with f.open(newline="", encoding="utf-8") as fh:
-            rows = list(csv.reader(fh))
-        header, body = (rows[0] if rows else []), rows[1:]
-        if header != spec.column_names:
-            res.failures.append(f"samples: {f.name} header differs from TableSpec")
-            continue
-        handle_idx = [i for i, c in enumerate(header) if c in spec.columns_of_kind("person_handle")]
-        for i, r in enumerate(body, 2):
-            if privacy.parenthesised_names(r[j] for j in handle_idx):
-                res.failures.append(f"samples: {f.name}:{i} person_handle cell looks like 'Handle (Name)'")
-        if ids is None:
-            res.notes.append("samples: tier U check not run (GRID meta unavailable)")
-        else:
-            res.failures += scan_text(f"{SAMPLES_DIR}/{f.name}", f.read_text(encoding="utf-8"), ids, numeric=False)
-        pq_path = processed_root / source / f"{table}.parquet"
-        if not pq_path.is_file():
-            skipped_subset = True
-            continue
-        tbl = pq.read_table(pq_path).select(spec.column_names).to_pydict()
-        have = {tuple(csv_cell(tbl[c][i]) for c in spec.column_names) for i in range(len(tbl[spec.column_names[0]]))}
-        missing = sum(1 for r in body if tuple(r) not in have)
-        if missing:
-            msg = f"{f.name} has {missing} rows not in the processed table"
-            if _pin_matches(source, pins, processed_root):
-                res.failures.append(f"samples: {msg}")
-            else:
-                res.notes.append(f"DRIFT samples: {msg} (regenerate and review locally)")
-    if skipped_subset:
-        res.skipped = True
-        res.notes.append("SAMPLE ROW-SUBSET CHECK SKIPPED (processed tables absent)")
     return res
