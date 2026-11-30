@@ -1,13 +1,10 @@
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList } from "@ui-sdk/solid/combobox";
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
-import { createEffect, createSignal, For, Match, onCleanup, Switch } from "solid-js";
-import type { JSX } from "@solidjs/web";
-import { apiJson } from "../../api";
-import { ErrorState, LoadingState } from "../../components/RequestStates";
+import { createSignal, For, onCleanup } from "solid-js";
+
+export { createRead, Read, ReadResult } from "../../components/RequestStates";
 
 export interface Choice { value: string; label: string }
-type ApiPath = `/api/${string}`;
-type ReadState<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
 interface ChoiceProps {
   label: string;
@@ -16,17 +13,18 @@ interface ChoiceProps {
   disabled?: boolean;
 }
 
-export function ChoiceSelect(props: ChoiceProps & { onChange: (value: string) => void; placeholder?: string }) {
-  return <div class="plans-field">
+export function ChoiceSelect(props: ChoiceProps & { onChange: (value: string) => void; placeholder?: string; variant?: "report" }) {
+  const report = () => props.variant === "report";
+  return <div class={report() ? "report-select" : "plans-field"}>
     <Select items={props.items} value={props.value} disabled={props.disabled} placeholder={props.placeholder}
       onValueChange={(value) => { if (value !== null) props.onChange(value); }}>
-      <SelectLabel class="plans-label">{props.label}</SelectLabel>
-      <SelectTrigger class="plans-trigger">
+      <SelectLabel class={report() ? "report-label" : "plans-label"}>{props.label}</SelectLabel>
+      <SelectTrigger class={report() ? "report-select-trigger" : "plans-trigger"}>
         <SelectValue />
         <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4" /></svg>
       </SelectTrigger>
-      <SelectContent class="plans-popup">
-        <For each={props.items}>{(item) => <SelectItem class="plans-option" value={item.value}>{item.label}</SelectItem>}</For>
+      <SelectContent class={report() ? "report-select-popup" : "plans-popup"}>
+        <For each={props.items}>{(item) => <SelectItem class={report() ? "report-select-item" : "plans-option"} value={item.value}>{item.label}</SelectItem>}</For>
       </SelectContent>
     </Select>
   </div>;
@@ -47,45 +45,6 @@ export function ChampionChoice(props: ChoiceProps & { onChange: (value: string |
       </ComboboxContent>
     </Combobox>
   </div>;
-}
-
-export function createRead<T>(getPath: () => ApiPath | undefined, decode?: (data: unknown) => T) {
-  const [attempt, retry] = createSignal(0);
-  const [response, setResponse] = createSignal<{ path: ApiPath; version: number; state: ReadState<T> }>();
-  createEffect(() => ({ path: getPath(), version: attempt() }), ({ path, version }) => {
-    if (!path) return;
-    const controller = new AbortController();
-    void apiJson<T>(path, { method: "GET", signal: controller.signal }).then((data) => decode ? decode(data) : data).then((data) => {
-      if (!controller.signal.aborted) setResponse({ path, version, state: { status: "ready", data } });
-    }, () => {
-      if (!controller.signal.aborted) setResponse({ path, version, state: { status: "error" } });
-    });
-    return () => controller.abort();
-  });
-  const result = (): ReadState<T> => {
-    const row = response();
-    return row && row.path === getPath() && row.version === attempt() ? row.state : { status: "loading" };
-  };
-  return { result, retry: () => { retry((n) => n + 1); } };
-}
-
-export function ReadResult<T>(props: { read: ReturnType<typeof createRead<T>>; label: string; children: (data: T) => JSX.Element }) {
-  const ready = () => {
-    const state = props.read.result();
-    return state.status === "ready" ? state : undefined;
-  };
-  return <Switch>
-    <Match when={ready()} keyed>{(state) => props.children(state.data)}</Match>
-    <Match when={props.read.result().status === "error"}>
-      <ErrorState title={`Unable to load ${props.label}`} onRetry={props.read.retry} />
-    </Match>
-    <Match when={true}><LoadingState label={`Loading ${props.label}…`} /></Match>
-  </Switch>;
-}
-
-export function Read<T>(props: { path: ApiPath; label: string; decode?: (data: unknown) => T; children: (data: T) => JSX.Element }) {
-  const read = createRead<T>(() => props.path, props.decode);
-  return <ReadResult read={read} label={props.label}>{props.children}</ReadResult>;
 }
 
 export function createSave() {

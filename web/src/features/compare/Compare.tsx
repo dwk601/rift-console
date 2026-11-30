@@ -1,8 +1,7 @@
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { apiJson } from "../../api";
 import { EvidenceBadge } from "../../components/EvidenceBadge";
-import { EmptyState, ErrorState, LoadingState } from "../../components/RequestStates";
+import { createRead, EmptyState, ReadResult } from "../../components/RequestStates";
 import { loadChampionAssets, type ChampionAssets } from "../draft/DraftArt";
 import { ReportSelect } from "../reports/ReportControls";
 import { reportPath, ReportRequest } from "../reports/ReportPage";
@@ -59,28 +58,13 @@ function RecordSummary(props: { window: Window; teamKey: string; name: string })
 }
 
 function Comparison(props: { scope: Scope; catalog: Catalog; assets: ChampionAssets }) {
-  const [attempt, retry] = createSignal(0);
-  const [result, setResult] = createSignal<H2HReport | "error" | undefined>(undefined);
-  createEffect(() => ({ attempt: attempt(), scope: props.scope }), ({ scope }) => {
-    const controller = new AbortController();
-    setResult(undefined);
-    void apiJson<H2HReport>(h2hPath(scope), { method: "GET", signal: controller.signal }).then((report) => {
-      if (!matchesScope(report.team.cohort, scope.window, scope.teamKey) ||
-          !matchesScope(report.opponent.cohort, scope.window, scope.opponentKey)) throw new Error("Unexpected comparison scope");
-      if (!controller.signal.aborted) setResult(report);
-    }).catch(() => { if (!controller.signal.aborted) setResult("error"); });
-    return () => controller.abort();
-  });
-  const data = () => {
-    const value = result();
-    return value !== "error" ? value : undefined;
-  };
-  return <Show when={data()} keyed fallback={result() === "error"
-    ? <ErrorState title="Unable to load the comparison" onRetry={() => { retry((current) => current + 1); }} />
-    : <LoadingState label="Loading team comparison…" />}>
+  const read = createRead<H2HReport>(() => h2hPath(props.scope), undefined, (report) =>
+    matchesScope(report.team.cohort, props.scope.window, props.scope.teamKey) &&
+    matchesScope(report.opponent.cohort, props.scope.window, props.scope.opponentKey));
+  return <ReadResult read={read} label="team comparison" errorTitle="Unable to load the comparison">
     {(report) => <CompareReport report={report} catalog={props.catalog} assets={props.assets} windowLabel={props.scope.window.label}
       seriesRecord={(teamKey, name) => <RecordSummary window={props.scope.window} teamKey={teamKey} name={name} />} />}
-  </Show>;
+  </ReadResult>;
 }
 
 function ComparePicker(props: { catalog: Catalog; search: string }) {

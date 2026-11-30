@@ -1,14 +1,12 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { apiJson } from "../../api";
-import { EmptyState, ErrorState, LoadingState } from "../../components/RequestStates";
+import { EmptyState, Read } from "../../components/RequestStates";
 import { Panel, ReportControls, createReportFilters, teamLabel } from "./ReportControls";
 import type { Catalog, Filters, Role, RosterReport } from "./contracts";
 import "./reports.css";
 
 const apiRoot = "/api/v1";
 type ReportPath = `${typeof apiRoot}/${"catalog" | "macro" | "league" | "rosters"}${string}`;
-type RequestState<T> = { status: "loading" | "error" } | { status: "ready"; data: T };
 
 export const roles: Role[] = ["top", "jungle", "mid", "bot", "support"];
 export const roleNames: Record<Role, string> = { top: "Top", jungle: "Jungle", mid: "Mid", bot: "Bot", support: "Support" };
@@ -25,31 +23,7 @@ export function ReportRequest<T>(props: {
   label: string;
   children: (data: T) => JSX.Element;
 }) {
-  const [attempt, retry] = createSignal(0);
-  const [result, setResult] = createSignal<RequestState<T>>({ status: "loading" });
-  createEffect(() => ({ path: props.path, attempt: attempt() }), ({ path }) => {
-    const controller = new AbortController();
-    setResult({ status: "loading" });
-    void apiJson<T>(path, { method: "GET", signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) setResult({ status: "ready", data });
-    }, () => {
-      if (!controller.signal.aborted) setResult({ status: "error" });
-    });
-    return () => controller.abort();
-  });
-  const data = () => {
-    const state = result();
-    return state.status === "ready" ? state.data : undefined;
-  };
-  return (
-    <Switch>
-      <Match when={result().status === "error"}>
-        <ErrorState title={`Unable to load ${props.label}`} onRetry={() => { retry((n) => n + 1); }} />
-      </Match>
-      <Match when={data()} keyed>{(value) => props.children(value)}</Match>
-      <Match when={true}><LoadingState label={`Loading ${props.label}…`} /></Match>
-    </Switch>
-  );
+  return <Read<T> {...props} truthyOnly />;
 }
 
 export function ReportPage(props: {

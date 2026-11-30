@@ -5,11 +5,6 @@ export type DraftKind = "pick" | "ban";
 export type DraftPhase = "ban1" | "pick1" | "ban2" | "pick2";
 export type Tier = "S" | "A" | "B" | "Practice";
 
-export interface DraftProblem {
-  code: string;
-  message: string;
-}
-
 export interface SeriesSummary {
   seriesId: number;
   format: DraftFormat;
@@ -152,10 +147,6 @@ export interface RecommendationsResult extends MatchupsResult {
   recommendations: Recommendation[];
   phaseSuggestions: PhaseSuggestions;
   roleFit?: { definitelyFilled: Role[]; basis: "observed" | "coach_and_observed" };
-}
-
-export interface CreatePlanRequest {
-  choices: DraftAction[];
 }
 
 export interface CoachPlan {

@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createMemo, createSignal, onCleanup } from "solid-js";
 import { apiJson, ApiError } from "../../api";
+import { createRead } from "../../components/RequestStates";
 import type { Catalog, LeagueReport, Role, Side } from "../reports/contracts";
 import type {
   CreateSeriesRequest, DraftAction, DraftBoard, DraftCommand, MatchupsResult, RecommendationQuery,
@@ -9,36 +10,12 @@ import type {
 const seriesPath = "/api/v1/draft/series";
 const boardPath = (id: number) => `${seriesPath}/${id}` as const;
 
-type Request<T> = { status: "loading" | "error" } | { status: "ready"; data: T };
 type WithoutRevision<T> = T extends unknown ? Omit<T, "revision"> : never;
 type Command = WithoutRevision<DraftCommand>;
 type Preview = { action: DraftAction; board: DraftBoard };
 
-function draftQuery<T>(path: () => `/api/${string}` | undefined, matches: (data: T) => boolean = () => true) {
-  const key = createMemo(path);
-  const [attempt, setAttempt] = createSignal(0);
-  const request = createMemo(() => ({ path: key(), attempt: attempt() }));
-  const [settled, setSettled] = createSignal<{ request: ReturnType<typeof request>; result: Request<T> }>();
-  createEffect(request, (current) => {
-    if (!current.path) return;
-    const controller = new AbortController();
-    const finish = (result: Request<T>) => {
-      if (!controller.signal.aborted && request() === current) setSettled({ request: current, result });
-    };
-    void apiJson<T>(current.path, { signal: controller.signal }).then((data) => {
-      finish(matches(data) ? { status: "ready", data } : { status: "error" });
-    }, () => finish({ status: "error" }));
-    return () => controller.abort();
-  });
-  const state = (): Request<T> => {
-    const response = settled();
-    return response?.request === request() ? response.result : { status: "loading" };
-  };
-  const data = () => {
-    const result = state();
-    return result.status === "ready" ? result.data : undefined;
-  };
-  return { state, data, retry: () => setAttempt((n) => n + 1) };
+function draftQuery<T>(path: () => `/api/${string}` | undefined, matches?: (data: T) => boolean) {
+  return createRead<T>(createMemo(path), undefined, matches);
 }
 
 export function createDraftRoom(options: { shared: boolean }) {

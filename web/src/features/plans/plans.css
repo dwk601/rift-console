@@ -13,29 +13,14 @@
 .plans-controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
 .plans-controls > .plans-field { flex: 1 1 8rem; }
 .plans-controls > .plans-field:has(input) { flex-basis: 12rem; }
-.plans-field { min-inline-size: 0; }
-.plans-label { display: block; margin-block-end: 3px; color: var(--muted); font-weight: 500; }
-.plans-trigger {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  inline-size: 100%; min-block-size: 44px; min-inline-size: 0; padding: 6px 10px;
-  text-align: start; color: var(--text); background: var(--surface-2);
-  border: 1px solid var(--control-line); border-radius: var(--r6);
-}
-button.plans-trigger, .plans-option { cursor: pointer; }
 .plans-trigger:disabled { color: var(--muted); cursor: default; }
 .plans-trigger::placeholder { color: var(--muted); }
-.plans-trigger [data-slot="select-value"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.plans-trigger svg { flex: none; }
-.plans-trigger:hover:not(:disabled), .plans-trigger[data-open] { background: var(--surface-hover); }
 .plans-popup {
-  inline-size: max-content; min-inline-size: var(--anchor-width); max-inline-size: min(30rem, calc(100vw - 24px));
-  max-block-size: min(18rem, var(--available-height, 18rem)); overflow: auto;
-  background: var(--surface-2); color: var(--text); padding: 4px;
-  border: 1px solid var(--control-line); border-radius: var(--r6); box-shadow: 0 10px 24px #0008; z-index: 3;
+  max-inline-size: min(30rem, calc(100vw - 24px));
+  max-block-size: min(18rem, var(--available-height, 18rem));
 }
-.plans-option { min-block-size: 40px; padding: 8px 10px; border-radius: 4px; overflow-wrap: anywhere; }
-.plans-option[data-selected] { color: var(--gold); font-weight: 600; }
-.plans-option[data-highlighted] { background: var(--surface-hover); outline: 2px solid var(--focus); outline-offset: -2px; }
+.plans-option { min-block-size: 40px; padding: 8px 10px; }
+.plans-option[data-highlighted] { outline: 2px solid var(--focus); outline-offset: -2px; }
 .plans-option[data-slot="combobox-empty"] { color: var(--muted); cursor: default; }
 .plans-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .plans-actions .button { min-block-size: 44px; }

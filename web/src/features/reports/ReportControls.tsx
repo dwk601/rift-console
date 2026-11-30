@@ -1,12 +1,7 @@
-import { createMemo, createSignal, For, Show, type ParentProps } from "solid-js";
-import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@ui-sdk/solid/select";
+import { createMemo, createSignal, Show, type ParentProps } from "solid-js";
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
+import { ChoiceSelect, type Choice } from "../plans/controls";
 import type { Catalog, Cohort, Competition, Filters, Side } from "./contracts";
-
-export interface Choice {
-  value: string;
-  label: string;
-}
 
 const any = "";
 const competitions: Choice[] = [{ value: "domestic", label: "LCK · Domestic" }, { value: "international", label: "International" }];
@@ -17,21 +12,7 @@ function options(label: string, items: Choice[]): Choice[] {
 }
 
 export function ReportSelect(props: { label: string; value: string; items: Choice[]; onChange: (value: string) => void }) {
-  return (
-    <div class="report-select">
-      <Select items={props.items} value={props.value}
-        onValueChange={(value) => { if (value !== null) props.onChange(value); }}>
-        <SelectLabel class="report-label">{props.label}</SelectLabel>
-        <SelectTrigger class="report-select-trigger">
-          <SelectValue />
-          <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4" /></svg>
-        </SelectTrigger>
-        <SelectContent class="report-select-popup">
-          <For each={props.items}>{(item) => <SelectItem class="report-select-item" value={item.value}>{item.label}</SelectItem>}</For>
-        </SelectContent>
-      </Select>
-    </div>
-  );
+  return <ChoiceSelect {...props} variant="report" />;
 }
 
 export function createReportFilters(catalog: Catalog, scouting: boolean, search?: string) {
