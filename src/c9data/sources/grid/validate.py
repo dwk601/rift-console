@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import csv
-import json
 import os
 from collections import Counter
 from pathlib import Path
-from typing import Any
 
 import pyarrow.parquet as pq
 
 from c9data import privacy
-from c9data.validation import SourceReport
 from c9data.registry import Context
 from c9data.sources.grid import clone, normalize
 from c9data.sources.grid import tables as T
+from c9data.validation import SourceReport, parquet_inventory, parquet_rows, read_source_record
 
 MAX_NORMALIZE_SECONDS = 90.0
 
@@ -39,22 +37,18 @@ def _find_jsonl(*roots: Path) -> list[str]:
     return hits
 
 
-def _read(proc: Path, spec: T.TableSpec) -> list[dict[str, Any]]:
-    return pq.read_table(proc / f"{spec.name}.parquet").to_pylist()
-
-
 def validate(ctx: Context) -> SourceReport:
     rep = SourceReport("grid")
     proc, stl = ctx.processed, ctx.stl_data_dir
     inv = rep.invariant
 
-    missing = [s.name for s in T.ALL if not (proc / f"{s.name}.parquet").is_file()]
+    files, missing = parquet_inventory(proc, (s.name for s in T.ALL))
     inv("tables present", not missing, f"missing: {missing}")
     if missing:
         return rep
-    data = {s.name: _read(proc, s) for s in T.ALL}
+    data = {name: parquet_rows(path) for name, path in files.items()}
     for s in T.ALL:
-        schema = pq.read_schema(proc / f"{s.name}.parquet")
+        schema = pq.read_schema(files[s.name])
         inv(f"{s.name}: schema equals spec", schema.equals(s.schema))
         keys = [tuple(row[k] for k in s.primary_key) for row in data[s.name]]
         inv(f"{s.name}: primary key unique and non-null",
@@ -70,8 +64,7 @@ def validate(ctx: Context) -> SourceReport:
     rep.counts = {s.name: len(data[s.name]) for s in T.ALL}
 
     # --- clone, source info
-    src_file = proc / "_source.json"
-    src = json.loads(src_file.read_text()) if src_file.is_file() else {}
+    src = read_source_record(proc / "_source.json", optional=True)
     inv("_source.json present", bool(src))
     try:
         head = clone.head(stl)

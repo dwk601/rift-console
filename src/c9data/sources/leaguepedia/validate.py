@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import json
-
 import duckdb
 import pyarrow.parquet as pq
 
 from c9data import privacy
-from c9data.validation import SourceReport
 from c9data.registry import Context
 from c9data.sources.leaguepedia import fields as F
 from c9data.sources.leaguepedia import tables as T
+from c9data.validation import SourceReport, parquet_inventory, parquet_views, read_source_record, scalar
 
 MAX_COLD_QUERIES = 60
 PLAYERS_PER_GAME = 10
@@ -43,33 +41,24 @@ def validate(ctx: Context) -> SourceReport:
     rep = SourceReport("leaguepedia")
     d = ctx.processed
     specs = {s.name: s for s in T.specs()}
-    files = {n: d / f"{n}.parquet" for n in specs}
-    missing = [n for n, f in files.items() if not f.is_file()]
+    files, missing = parquet_inventory(d, specs)
     rep.invariant("tables exist", not missing, f"missing {missing}")
     src_file = d / "_source.json"
     rep.invariant("_source.json exists", src_file.is_file())
     if missing or not src_file.is_file():
         return rep
-    src = json.loads(src_file.read_text())
+    src = read_source_record(src_file)
 
     for n, spec in specs.items():
         schema = pq.read_schema(files[n])
         rep.invariant(f"{n}: columns equal spec", schema.names == spec.column_names, str(schema.names))
         rep.invariant(f"{n}: privacy column names", not privacy.check_columns(schema.names))
 
-    con = duckdb.connect()
-    try:
-        for n, f in files.items():
-            con.execute(f"create view {n} as select * from read_parquet('{f.as_posix()}')")
-
-        def scalar(sql: str) -> int:
-            return int(con.execute(sql).fetchall()[0][0])
-
-        counts = {n: scalar(f"select count(*) from {n}") for n in specs}
-        rep.counts.update(counts)
+    with parquet_views(files) as con:
+        rep.counts = {n: scalar(con, f"select count(*) from {n}") for n in specs}
         for n, spec in specs.items():
             pk = ", ".join(spec.primary_key)
-            dup = scalar(f"select count(*) from (select {pk} from {n} group by {pk} having count(*) > 1)")
+            dup = scalar(con, f"select count(*) from (select {pk} from {n} group by {pk} having count(*) > 1)")
             rep.invariant(f"{n}: primary key unique", dup == 0, f"{dup} duplicated keys")
 
         agg, raw = src.get("aggregate_counts", {}), src.get("raw_rows", {})
@@ -81,25 +70,25 @@ def validate(ctx: Context) -> SourceReport:
         q = src.get("cold_run_queries", 10**9)
         rep.invariant("cold run makes at most 60 requests excluding retries", q <= MAX_COLD_QUERIES, f"{q} queries")
 
-        bad_patch = scalar(
+        bad_patch = scalar(con,
             "select count(*) from lp_games where patch_canonical is distinct from legacy_patch"
         )
         rep.invariant("normalized patch equals LegacyPatch on every game", bad_patch == 0, f"{bad_patch} rows differ")
-        no_match = scalar(
+        no_match = scalar(con,
             "select count(*) from lp_games g where not exists (select 1 from lp_matches m where m.match_id = g.match_id)"
         )
         rep.invariant("every lp_games.match_id exists in lp_matches", no_match == 0, f"{no_match} games")
-        no_tour = scalar(
+        no_tour = scalar(con,
             "select count(*) from lp_games g where not exists (select 1 from lp_tournaments t where t.overview_page = g.overview_page)"
         )
         rep.invariant("every game has a tournament", no_tour == 0, f"{no_tour} games")
         for t in ("lp_game_players", "lp_draft_actions"):
-            orphan = scalar(
+            orphan = scalar(con,
                 f"select count(*) from {t} p where not exists (select 1 from lp_games g where g.game_id = p.game_id)"
             )
             rep.invariant(f"every {t} row has a game", orphan == 0, f"{orphan} rows")
         for t, k in (("lp_game_players", PLAYERS_PER_GAME), ("lp_draft_actions", DRAFT_ROWS_PER_GAME)):
-            off = scalar(
+            off = scalar(con,
                 f"select count(*) from lp_games g where (select count(*) from {t} p where p.game_id = g.game_id) <> {k}"
             )
             rep.invariant(f"{k} {t} rows per game", off == 0, f"{off} games differ")
@@ -124,8 +113,6 @@ def validate(ctx: Context) -> SourceReport:
                 ]
                 rep.invariant(f"{n}.{col}: no 'Handle (Name)' cells", not bad, f"{len(bad)} values")
 
-    finally:
-        con.close()
     rep.counts["orphan_pick_bans"] = len(orphans)
     rep.revisions["fetched_at"] = str(src.get("fetched_at"))
     return rep

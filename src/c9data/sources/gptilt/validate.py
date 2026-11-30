@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
 
-from c9data.validation import SourceReport
 from c9data.names import norm_key
 from c9data.patch import parse_patch
 from c9data.registry import Context
@@ -22,17 +19,13 @@ from c9data.sources.gptilt.tables import (
     SCOPE_YEARS,
     SIDES,
 )
-
-
-def _read(processed: Path, kind: str) -> list[dict[str, Any]]:
-    return pq.read_table(processed / f"{BY_NAME[kind].name}.parquet").to_pylist()
+from c9data.validation import SourceReport, parquet_rows, read_source_record
 
 
 def validate(ctx: Context) -> SourceReport:
     rep = SourceReport("gptilt")
     d = ctx.processed
-    src_file = d / SOURCE_JSON
-    source = json.loads(src_file.read_text()) if src_file.is_file() else {}
+    source = read_source_record(d / SOURCE_JSON, optional=True)
     rep.invariant("source file", bool(source), f"{SOURCE_JSON} missing")
     revision = source.get("revision")
     rep.invariant("revision is a commit sha", bool(revision and REVISION_RE.match(revision)), str(revision))
@@ -47,7 +40,7 @@ def validate(ctx: Context) -> SourceReport:
             continue
         schema = pq.read_schema(f)
         rep.invariant(f"{spec.name} schema", schema.equals(spec.schema), "schema differs from TableSpec")
-        tables[kind] = _read(d, kind)
+        tables[kind] = parquet_rows(f)
         rep.counts[spec.name] = len(tables[kind])
         keys = [tuple(r[k] for k in spec.primary_key) for r in tables[kind]]
         rep.invariant(f"{spec.name} keys unique", len(set(keys)) == len(keys), f"{len(keys) - len(set(keys))} duplicates")

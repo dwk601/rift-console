@@ -2,34 +2,23 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
-import duckdb
-
 from c9data import privacy
-from c9data.validation import SourceReport
 from c9data.registry import Context
 from c9data.sources.oracles_elixir.tables import INTERNATIONAL, LEAGUES, YEARS, specs
+from c9data.validation import SourceReport, parquet_inventory, parquet_views, read_source_record, scalar as _scalar
+
 
 # As measured 2026-11-24 (no source pin: differences are reported as DRIFT, never failed).
-def _scalar(con: duckdb.DuckDBPyConnection, sql: str) -> int:
-    return int(con.execute(sql).fetchone()[0])
-
-
 def validate(ctx: Context) -> SourceReport:
     rep = SourceReport(ctx.source)
     d = ctx.processed
     spec_by_name = {s.name: s for s in specs()}
-    missing = [n for n in spec_by_name if not (d / f"{n}.parquet").is_file()]
+    files, missing = parquet_inventory(d, spec_by_name)
     rep.invariant("tables exist", not missing, f"missing {missing}" if missing else "")
     if missing:
         return rep
 
-    con = duckdb.connect()
-    try:
-        for n in spec_by_name:
-            con.execute(f"create view {n} as select * from read_parquet('{(d / f'{n}.parquet').as_posix()}')")
+    with parquet_views(files) as con:
         for n, spec in spec_by_name.items():
             cols = [r[0] for r in con.execute(f"describe {n}").fetchall()]
             rep.invariant(f"{n}: columns equal spec", cols == spec.column_names)
@@ -93,7 +82,7 @@ def validate(ctx: Context) -> SourceReport:
         rec_file = d / "_source.json"
         rep.invariant("_source.json present", rec_file.is_file())
         if rec_file.is_file():
-            rec = json.loads(rec_file.read_text())
+            rec = read_source_record(rec_file)
             st = rec.get("stats", {})
             rep.invariant("no repeated (gameid, participantid) conflict in the raw files",
                           st.get("duplicate_conflicts") == 0, f"{st.get('duplicate_conflicts')}")
@@ -101,7 +90,5 @@ def validate(ctx: Context) -> SourceReport:
             rep.invariant("source record LCK team count matches scoped games", st.get("lck_team_ids") == lck_teams)
             for y, f in sorted(rec.get("files", {}).items()):
                 rep.revisions[f"csv_{y}"] = f"{f['sha256'][:12]} last-modified {f.get('last_modified')}"
-    finally:
-        con.close()
 
     return rep

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections import Counter, defaultdict
 
 import pyarrow.parquet as pq
 
-from c9data.validation import SourceReport
 from c9data.registry import Context
 from c9data.sources.cdragon import common
 from c9data.sources.cdragon.tables import specs
+from c9data.validation import SourceReport, read_source_record
 
 _URL_RE = re.compile(rf"^{re.escape(common.BASE_URL)}/[^/?#]+/(?:{re.escape(common.GAME_DATA)}/)?[a-z-]+\.json$")
 
@@ -23,7 +22,7 @@ def validate(ctx: Context) -> SourceReport:
     rep.invariant("_source.json present", src_f.is_file(), str(src_f))
     if not src_f.is_file():
         return rep
-    src = json.loads(src_f.read_text())
+    src = read_source_record(src_f)
 
     tables: dict[str, list[dict]] = {}
     for spec in specs():

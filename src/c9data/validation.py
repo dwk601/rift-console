@@ -1,9 +1,16 @@
-"""Validation results and local manifest entries."""
+"""Shared validation reads and report entries."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterable, Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+import duckdb
+import pyarrow.parquet as pq
 
 
 @dataclass
@@ -36,3 +43,28 @@ class SourceReport:
             "revisions": dict(self.revisions),
             "checks": len(self.checks),
         }
+
+
+def read_source_record(path: Path, *, optional: bool = False) -> Any:
+    return {} if optional and not path.is_file() else json.loads(path.read_text())
+
+
+def parquet_inventory(directory: Path, names: Iterable[str]) -> tuple[dict[str, Path], list[str]]:
+    files = {name: directory / f"{name}.parquet" for name in names}
+    return files, [name for name, path in files.items() if not path.is_file()]
+
+
+def parquet_rows(path: Path) -> list[dict[str, Any]]:
+    return pq.read_table(path).to_pylist()
+
+
+@contextmanager
+def parquet_views(files: dict[str, Path]) -> Iterator[duckdb.DuckDBPyConnection]:
+    with closing(duckdb.connect()) as con:
+        for name, path in files.items():
+            con.execute(f"create view {name} as select * from read_parquet('{path.as_posix()}')")
+        yield con
+
+
+def scalar(con: duckdb.DuckDBPyConnection, sql: str) -> int:
+    return int(con.execute(sql).fetchone()[0])
